@@ -64,6 +64,7 @@ export interface Employee {
   employee_id: string;
   name: string;
   designation: string;
+  department?: string;
   profile_pic: string | File | null;
   location: string;
   employment_type: string;
@@ -71,7 +72,7 @@ export interface Employee {
   documents: string | File | null;
   joining_documents: string | File | null;
   documents_submitted_to_admin: string | File | null;
-  status: "active" | "inactive";
+  status: "active" | "inactive" | "on_leave";
   linkedin_url?: string;
   created_at: string;
   updated_at: string;
@@ -245,6 +246,7 @@ const EmployeeModal = ({
     employee_id: "",
     name: "",
     designation: "",
+    department: "",
     password: "", // admin can assign password
     profile_pic: null,
     location: "",
@@ -280,6 +282,7 @@ const EmployeeModal = ({
       employee_id: "",
       name: "",
       designation: "",
+      department: "",
       password: "",
       profile_pic: null,
       location: "",
@@ -405,7 +408,7 @@ const EmployeeModal = ({
                     login_id: localEmployee.email || phone || localEmployee.login_id,
                   });
                 }}
-                placeholder="+91 9876543210"
+                placeholder="9876543210"
                 className="mt-1"
               />
             </div>
@@ -449,6 +452,15 @@ const EmployeeModal = ({
                   ))}
                 </datalist>
               </div>
+            </div>
+            <div>
+              <Label className="text-sm font-medium">Department</Label>
+              <Input
+                value={localEmployee.department || ""}
+                onChange={(e) => setLocalEmployee({ ...localEmployee, department: e.target.value })}
+                placeholder="Department"
+                className="mt-1"
+              />
             </div>
 
             {/* password input for admin to set/override */}
@@ -507,12 +519,13 @@ const EmployeeModal = ({
               <select
                 value={localEmployee.status}
                 onChange={(e) =>
-                  setLocalEmployee({ ...localEmployee, status: e.target.value as "active" | "inactive" })
+                  setLocalEmployee({ ...localEmployee, status: e.target.value as "active" | "inactive" | "on_leave" })
                 }
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm mt-1"
               >
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
+                  <option value="on_leave">On leave</option>
               </select>
             </div>
           </div>

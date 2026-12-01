@@ -61,6 +61,11 @@ const companyItems = [
     label: "Leave",
   },
   {
+    href: "/admin1/dashboard/attendance",
+    icon: Clock,
+    label: "Attendance",
+  },
+  {
     tab: "overtime-requests",
     icon: Clock,
     label: "Overtime",
@@ -175,6 +180,10 @@ function AdminSidebarContent({
   ) => {
     if (special === "bench") {
       return isBenchPage;
+    }
+
+    if (href && href !== "/admin1/dashboard") {
+      return pathname === href || pathname.startsWith(`${href}/`);
     }
 
     if (
@@ -293,7 +302,7 @@ function AdminSidebarContent({
               </span>
 
               <span className="text-[10px] bg-blue-950/80 text-blue-300 border border-blue-800/60 px-1.5 py-0.2 rounded-full font-mono">
-                8
+                11
               </span>
             </div>
           )}

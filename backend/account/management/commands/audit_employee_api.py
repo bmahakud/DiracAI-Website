@@ -115,9 +115,7 @@ class Command(BaseCommand):
             "/api/leave-requests/1/",
             "/api/overtime-requests/",
             "/api/overtime-requests/1/",
-            "/api/employee/login/request/",
-            "/api/employee/otp/verify/",
-            "/api/employee/otp/resend/",
+            "/api/employee/login/",
         ]
 
         methods = ["OPTIONS", "GET"]

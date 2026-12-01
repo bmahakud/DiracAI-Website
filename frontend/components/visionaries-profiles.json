@@ -1,0 +1,255 @@
+[
+  {
+    "id": "team-3",
+    "name": "Suryanshu",
+    "designation": "System Engineer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1767096088586.jpg",
+    "linkedin": "https://www.linkedin.com/in/suryanshu-kumar-patra-a60987228/"
+  },
+  {
+    "id": "team-15",
+    "name": "Dr. Varghese Babu",
+    "designation": "Business Partner",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766756118949.jpg",
+    "linkedin": "https://www.linkedin.com/in/varghese-babu-88079317/"
+  },
+  {
+    "id": "team-23",
+    "name": "Ritik",
+    "designation": "Junior Data Scientist",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766751710669.jpg",
+    "linkedin": "https://www.linkedin.com/in/ritik-saxena-410a2b377/"
+  },
+  {
+    "id": "team-26",
+    "name": "Soumen Halder",
+    "designation": "Senior Data Scientist",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766755442554.jpg",
+    "linkedin": "https://www.linkedin.com/in/soumenhalder94/"
+  },
+  {
+    "id": "team-8",
+    "name": "Reeta",
+    "designation": "ML Engineer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766752548811.jpg"
+  },
+  {
+    "id": "team-7",
+    "name": "Ipsit Panda",
+    "designation": "Co-Founder &  Chief Technology Officer (CTO)",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766748448228.jpg",
+    "linkedin": "https://www.linkedin.com/in/ipsit-panda-481ab0a0/"
+  },
+  {
+    "id": "team-20",
+    "name": "Shradha",
+    "designation": "Full Stack Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766755120656.jpg",
+    "linkedin": "https://www.linkedin.com/in/shradha-shaswati-sahoo/"
+  },
+  {
+    "id": "team-21",
+    "name": "Dr. Bibhuprasad Mahakud",
+    "designation": "Founder & Chief Executive Officer (CEO)",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1767463831253.jpg",
+    "linkedin": "https://www.linkedin.com/in/bibhuprasad-mahakud-ph-d-372a4422/"
+  },
+  {
+    "id": "team-4",
+    "name": "Pooja Gupta",
+    "designation": "Software Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1783772043654.jpg",
+    "linkedin": "https://www.linkedin.com/in/pooja-gupta-b5b30020b/"
+  },
+  {
+    "id": "team-35",
+    "name": "Aryabrat Mishra",
+    "designation": "AI/ML Intern",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1769145057726.jpg",
+    "linkedin": "https://www.linkedin.com/in/arya221/"
+  },
+  {
+    "id": "team-31",
+    "name": "Subrat Kumar Barik",
+    "designation": "Software Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1767082460942.jpg",
+    "linkedin": "https://www.linkedin.com/in/subrat-kumar-barik-57035b25a/"
+  },
+  {
+    "id": "team-45",
+    "name": "Sahil Gandhi",
+    "designation": "AI Solution Architect",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1771672391224.jpg"
+  },
+  {
+    "id": "team-34",
+    "name": "Shalu Jaiswal",
+    "designation": "HR & Marketing Manager",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766750446515.jpg",
+    "linkedin": "https://www.linkedin.com/in/shalu-jaiswal-b343901b3/"
+  },
+  {
+    "id": "team-27",
+    "name": "Alok Behera",
+    "designation": "Software Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1767093549653.jpg",
+    "linkedin": "https://www.linkedin.com/in/alokbehera447/"
+  },
+  {
+    "id": "team-37",
+    "name": "Subham Panda",
+    "designation": "Fullstack Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1767082144596.jpg"
+  },
+  {
+    "id": "team-36",
+    "name": "Tripti  Gautam",
+    "designation": "Team Leader",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1767080968629.jpg"
+  },
+  {
+    "id": "team-13",
+    "name": "Rasmita Sahoo",
+    "designation": "Strategic Advisor",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1784713805665.jpg"
+  },
+  {
+    "id": "team-33",
+    "name": "Dr. Jacky Kumar",
+    "designation": "Senior Research Advisor",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766754759640.jpg"
+  },
+  {
+    "id": "team-44",
+    "name": "Himanshu Gautam",
+    "designation": "Senior BlockChain Solution Architect.",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1770873597871.jpg"
+  },
+  {
+    "id": "team-50",
+    "name": "Surangama Chakroborty",
+    "designation": "SAP Manager",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1782383019054.jpg"
+  },
+  {
+    "id": "team-53",
+    "name": "Dr. Chhatrapati Parida",
+    "designation": "Academic Advisor",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1791287032733.jpg"
+  },
+  {
+    "id": "team-25",
+    "name": "Smruti Dash",
+    "designation": "Chief Business Development Officer (CBDO)",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766749169597.jpg"
+  },
+  {
+    "id": "team-51",
+    "name": "Vivek Kumar Thakur",
+    "designation": "Software Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1782385770435.jpg"
+  },
+  {
+    "id": "team-52",
+    "name": "Ushashree Nayak",
+    "designation": "Software development intern",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1784713707700.jpg"
+  },
+  {
+    "id": "employee-25",
+    "name": "Prful Sahu",
+    "designation": "SAP Finance Lead"
+  },
+  {
+    "id": "team-19",
+    "name": "Debansh Das Sharma",
+    "designation": "Strategic Advisor",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766754235244.jpg",
+    "linkedin": "https://www.linkedin.com/in/debansh-das-sharma-063197149/"
+  },
+  {
+    "id": "team-9",
+    "name": "Sagar Patro",
+    "designation": "Senior UI/UX Designer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766749277796.jpg"
+  },
+  {
+    "id": "team-2",
+    "name": "Smutika",
+    "designation": "Sales Development Representative",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766755246368.jpg"
+  },
+  {
+    "id": "team-11",
+    "name": "Vibhav Kumar",
+    "designation": "Mobile Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766753909197.jpg"
+  },
+  {
+    "id": "team-16",
+    "name": "Kiran",
+    "designation": "Software Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766752952994.jpg"
+  },
+  {
+    "id": "team-18",
+    "name": "Souvik",
+    "designation": "Data Scientist",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766753576348.jpg"
+  },
+  {
+    "id": "team-5",
+    "name": "Reshwanth",
+    "designation": "Full Stack Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766753821737.jpg"
+  },
+  {
+    "id": "team-14",
+    "name": "Radharani",
+    "designation": "Backend Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766752911985.jpg"
+  },
+  {
+    "id": "team-6",
+    "name": "Swagtika",
+    "designation": "Software Developer Intern",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/Swagatika.jpg"
+  },
+  {
+    "id": "team-39",
+    "name": "Akshaya Bhasme",
+    "designation": "Android Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1769514127253.jpg"
+  },
+  {
+    "id": "team-29",
+    "name": "Samarendra",
+    "designation": "Data Scientist & Backend Dev",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766754312186.jpg"
+  },
+  {
+    "id": "team-22",
+    "name": "Ateeb",
+    "designation": "Senior Android Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1766752872563.jpg"
+  },
+  {
+    "id": "team-42",
+    "name": "VenkataKrishna Kokkiligadda",
+    "designation": "Power BI and Fabric Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1770624393126.jpg"
+  },
+  {
+    "id": "team-41",
+    "name": "Amandeep",
+    "designation": "Financial Data Analysis",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1770450760973.jpg"
+  },
+  {
+    "id": "team-12",
+    "name": "Trushank",
+    "designation": "Full Stack Developer",
+    "image": "https://sgp1.digitaloceanspaces.com/edrspace/edrcontainer1/team/cropped-1767108246920.jpg",
+    "linkedin": "https://www.linkedin.com/in/trushank-lohar/"
+  }
+]

@@ -1,8 +1,6 @@
-from django.db import models
+import uuid
+from django.db import models, router, transaction
 from django.contrib.auth import get_user_model
-import random
-import string
-from datetime import timedelta
 from django.utils import timezone
 
 User = get_user_model()
@@ -29,6 +27,7 @@ class EmployeeProfile(models.Model):
     employee_id = models.CharField(max_length=50, unique=True)  # e.g., DI10001
     phone = models.CharField(max_length=20)
     designation = models.CharField(max_length=100, blank=True)
+    department = models.CharField(max_length=100, blank=True, default="")
     qualification = models.TextField(blank=True)
     employment_type = models.CharField(max_length=30, choices=EMPLOYMENT_TYPE_CHOICES, blank=True)
     location = models.CharField(max_length=200, blank=True)
@@ -38,6 +37,21 @@ class EmployeeProfile(models.Model):
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        fields = kwargs.get('update_fields')
+        if self._state.adding or (fields is not None and 'phone' not in fields):
+            return super().save(*args, **kwargs)
+
+        from account.diracpulse_sessions import phone_fingerprint, revoke_employee_sessions
+
+        using = kwargs.get('using') or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            previous = type(self).objects.using(using).select_for_update().filter(pk=self.pk).first()
+            result = super().save(*args, **kwargs)
+            if previous and phone_fingerprint(previous.phone) != phone_fingerprint(self.phone):
+                revoke_employee_sessions(self.pk, using=using)
+            return result
 
     def __str__(self):
         first = getattr(self.user, "firstname", "") or ""
@@ -52,37 +66,99 @@ class EmployeeProfile(models.Model):
         verbose_name_plural = 'Employee Profiles'
 
 
-class OTPVerification(models.Model):
+class DiracPulseSession(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name='diracpulse_sessions')
+    password_fingerprint = models.CharField(max_length=64, editable=False)
+    phone_fingerprint = models.CharField(max_length=64, editable=False)
+    current_jti = models.CharField(max_length=255, editable=False)
+    previous_jti = models.CharField(max_length=255, blank=True, editable=False)
+    expires_at = models.DateTimeField(db_index=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+
+class DiracPulseOTPChallenge(models.Model):
+    phone_key = models.CharField(max_length=64, primary_key=True)
+    challenge_id = models.UUIDField(default=uuid.uuid4, editable=False)
+    employee = models.ForeignKey(EmployeeProfile, null=True, on_delete=models.SET_NULL)
+    expires_at = models.DateTimeField(db_index=True)
+    resend_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    resends = models.PositiveSmallIntegerField(default=0)
+    consumed = models.BooleanField(default=False)
+    client = models.CharField(max_length=20, blank=True)
+    created_at = models.DateTimeField(null=True)
+    sent_at = models.DateTimeField(null=True)
+    verified_at = models.DateTimeField(null=True)
+    provider_request_id = models.CharField(max_length=128, blank=True)
+    credential_key = models.CharField(max_length=64, blank=True)
+
+
+class DiracPulseOTPRateLimit(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    count = models.PositiveSmallIntegerField(default=0)
+    expires_at = models.DateTimeField(db_index=True)
+    request_times = models.JSONField(default=list)
+
+
+class AttendancePunch(models.Model):
+    """One immutable check-in or check-out event for an employee.
+
+    This model maps to the attendance table created by migrations 0091/0092.
     """
-    Model to store OTP verification attempts and tokens
-    """
-    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name='otp_verifications')
-    otp_code = models.CharField(max_length=6)  # 6-digit OTP
-    is_verified = models.BooleanField(default=False)
+    PUNCH_CHOICES = [('in', 'Check In'), ('out', 'Check Out')]
+
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name='punches')
+    punch_type = models.CharField(max_length=3, choices=PUNCH_CHOICES)
+    timestamp = models.DateTimeField()
+    date = models.DateField(db_index=True)
+    lat = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    lng = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    accuracy = models.FloatField(null=True, blank=True)
+    check_in = models.OneToOneField(
+        'self', on_delete=models.RESTRICT, null=True, blank=True, related_name='paired_checkout',
+    )
+    location_captured_at = models.DateTimeField(null=True, blank=True)
+    checkout_deadline = models.DateTimeField(null=True, editable=False)
+    work_mode = models.CharField(max_length=12, null=True, blank=True)
+    selfie = models.BinaryField(null=True, editable=False)
+    submission_digest = models.CharField(max_length=64, null=True, editable=False)
+    address = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
-    expires_at = models.DateTimeField()
-    attempts = models.IntegerField(default=0)
-    max_attempts = models.IntegerField(default=3)
-    
-    def is_expired(self):
-        """Check if OTP has expired"""
-        return timezone.now() > self.expires_at
-
-    def is_valid(self):
-        """Check if OTP is still valid for verification"""
-        return not self.is_expired() and self.attempts < self.max_attempts and not self.is_verified
-
-    def generate_otp(self):
-        """Generate a random 6-digit OTP"""
-        return ''.join(random.choices(string.digits, k=6))
-
-    def __str__(self):
-        return f"OTP for {self.employee.user.get_full_name()} - {self.created_at}"
+    employee_code = models.CharField(max_length=50, blank=True, default='')
+    distance_from_office = models.FloatField(null=True, blank=True)
+    attendance_status = models.CharField(max_length=20, default='present')
 
     class Meta:
-        ordering = ['-created_at']
-        verbose_name = 'OTP Verification'
-        verbose_name_plural = 'OTP Verifications'
+        ordering = ['-timestamp']
+        constraints = [
+            models.UniqueConstraint(fields=['employee', 'submission_digest'], name='unique_attendance_submission'),
+        ]
+        indexes = [
+            models.Index(fields=['employee', 'date'], name='account_att_employe_e356ba_idx'),
+            models.Index(fields=['employee', 'punch_type', 'date'], name='account_att_employe_752cc0_idx'),
+        ]
+
+
+class AttendanceCheckoutCorrection(models.Model):
+    checkout = models.OneToOneField(AttendancePunch, on_delete=models.CASCADE, related_name='checkout_correction')
+    administrator = models.ForeignKey(User, null=True, on_delete=models.SET_NULL)
+    administrator_identity = models.CharField(max_length=255)
+    reason = models.CharField(max_length=500)
+    corrected_at = models.DateTimeField(auto_now_add=True)
+
+
+class OfficeLocation(models.Model):
+    name = models.CharField(max_length=150)
+    address = models.TextField()
+    latitude = models.DecimalField(max_digits=10, decimal_places=7)
+    longitude = models.DecimalField(max_digits=10, decimal_places=7)
+    radius_meters = models.PositiveSmallIntegerField(default=50)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Office location'
+        verbose_name_plural = 'Office location'
 
 
 class LeaveRequest(models.Model):

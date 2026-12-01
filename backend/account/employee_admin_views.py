@@ -20,6 +20,7 @@ from rest_framework.renderers import JSONRenderer, BrowsableAPIRenderer
 from django.core.files.uploadedfile import UploadedFile
 
 from account.authentication import QuietJWTAuthentication
+from account.diracpulse_sessions import revoke_employee_sessions
 
 from account.employee_models import (
     EmployeeDocument,
@@ -253,6 +254,9 @@ class EmployeesAPI(DebugForce200Mixin, APIView):
         return None
 
     def get(self, request):
+        # Preserve real API errors for list consumers. In DEBUG this endpoint
+        # must not wrap a failed query as HTTP 200 with an empty-looking body.
+        self.disable_force_200 = True
         qs = EmployeeProfile.objects.select_related("user").all()
 
         search_param = str(request.query_params.get("search", request.query_params.get("q", "")) or "").strip()
@@ -298,16 +302,10 @@ class EmployeesAPI(DebugForce200Mixin, APIView):
 
         if request.query_params.get("nopaginate") not in ("1", "true", "yes"):
             paginator = DefaultPageNumberPagination()
-            try:
-                page = paginator.paginate_queryset(qs.order_by("is_active_sort", "-updated_at", "-id"), request)
-            except Exception:
-                try:
-                    paginator.page = paginator.django_paginator_class(
-                        qs.order_by("is_active_sort", "-updated_at", "-id"), paginator.get_page_size(request) or 20
-                    ).page(1)
-                    page = list(paginator.page)
-                except Exception:
-                    page = []
+            page = paginator.paginate_queryset(
+                qs.order_by("is_active_sort", "-updated_at", "-id"),
+                request,
+            )
             data = serializer_cls(page, many=True, context={"request": request}).data
             response = paginator.get_paginated_response(data)
             try:
@@ -1785,10 +1783,21 @@ class EmployeeTicketCommentDetailAPI(DebugForce200Mixin, APIView):
         )
 
 
+class EmployeeMeJWTAuthentication(QuietJWTAuthentication):
+    def authenticate_header(self, request):
+        if request.query_params.get('client') == 'diracpulse':
+            return 'Bearer'
+        return super().authenticate_header(request)
+
+
 class EmployeeMeAPI(DebugForce200Mixin, APIView):
     permission_classes = [AllowAny]
-    authentication_classes = [QuietJWTAuthentication, SessionAuthentication]
+    authentication_classes = [EmployeeMeJWTAuthentication, SessionAuthentication]
     renderer_classes = [JSONRenderer, BrowsableAPIRenderer]
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        self.disable_force_200 = request.query_params.get('client') == 'diracpulse'
+        return super().finalize_response(request, response, *args, **kwargs)
 
     def get(self, request):
         if not getattr(request.user, "is_authenticated", False):
@@ -1809,6 +1818,18 @@ class EmployeeMeAPI(DebugForce200Mixin, APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class EmployeeRevokeMobileSessionsAPI(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if not _is_admin(request.user):
+            return Response({'detail': 'Forbidden'}, status=403)
+        if not EmployeeProfile.objects.filter(pk=pk).exists():
+            return Response({'detail': 'Not found'}, status=404)
+        revoke_employee_sessions(pk)
+        return Response(status=204)
 
 
 class EmployeeSetPasswordAPI(DebugForce200Mixin, APIView):

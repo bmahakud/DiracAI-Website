@@ -9,7 +9,7 @@ from .serializers import AccountSerializers,UserSerializer, ProfileImageUploadSe
 #DashboardNoticeSerializer
 
 
-from .serializers import CreateOTPAccountWithPhoneSerializer, UserProfileSerializer, OfficeIDUploadSerializer, GovtID1UploadSerializer, GovtID2UploadSerializer, DOBCertUploadSerializer, EduDegreeSerializer, UserSearchSerializer, ContactAddSerializer,EduDegreeCreateSerializer, DegreeNameSerializer, InstituteSerializer, AchievementsSerializer,AddressSerializer, UserSerializerFew, AccountOTPRequestSerializer, AccountOTPVerifySerializer
+from .serializers import UserProfileSerializer, OfficeIDUploadSerializer, GovtID1UploadSerializer, GovtID2UploadSerializer, DOBCertUploadSerializer, EduDegreeSerializer, UserSearchSerializer, ContactAddSerializer,EduDegreeCreateSerializer, DegreeNameSerializer, InstituteSerializer, AchievementsSerializer,AddressSerializer, UserSerializerFew
 
 
 from .serializers import  UseFullLinkSerializer
@@ -26,10 +26,8 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from rest_framework.parsers import JSONParser
 from rest_framework.decorators import api_view
 from rest_framework.parsers import MultiPartParser, FormParser
-from rest_framework.renderers import JSONRenderer, BrowsableAPIRenderer
 from django.contrib.auth import get_user_model
 try:
     import requests
@@ -403,95 +401,6 @@ class CreateAccountBasicView(generics.ListCreateAPIView):
 
 
       
-
-
-
-
-
-
-class CreateOTPAccountWithPhoneView(APIView):
-     queryset = User.objects.all()
-     serializer_class = CreateOTPAccountWithPhoneSerializer
-     
-     def put(self, request, username, format=None):
-        #print(request.data)
-        userObj = User.objects.get(username=username);
-        serializer = CreateOTPAccountWithPhoneSerializer(userObj,data=request.data)
-        if serializer.is_valid():
-            serializer.save()
-            return Response(serializer.data)
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-     def get(self , request, username, format=None):
-         userObj = User.objects.get(username=username);
-         serializer = CreateOTPAccountWithPhoneSerializer(userObj)
-         return Response(serializer.data)
-
-
-class AccountOTPRequestView(APIView):
-    permission_classes = [AllowAny]
-    parser_classes = [JSONParser]
-    renderer_classes = [JSONRenderer, BrowsableAPIRenderer]
-
-    def get(self, request):
-        if not getattr(settings, "DEBUG", False):
-            return Response({"detail": "Method \"GET\" not allowed."}, status=status.HTTP_405_METHOD_NOT_ALLOWED)
-        return Response(
-            {
-                "detail": "Use POST to request an OTP.",
-                "endpoint": "/api/otp/request/",
-                "example_body": {"login_id": "email_or_phone_or_username", "channel": "email|sms|both", "sms_provider": "fast2sms|msg91"},
-            },
-            status=status.HTTP_200_OK,
-        )
-
-    def post(self, request):
-        serializer = AccountOTPRequestSerializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        payload = serializer.save()
-        return Response(payload, status=status.HTTP_200_OK)
-
-
-class AccountOTPVerifyView(APIView):
-    permission_classes = [AllowAny]
-    parser_classes = [JSONParser]
-    renderer_classes = [JSONRenderer, BrowsableAPIRenderer]
-
-    def get(self, request):
-        if not getattr(settings, "DEBUG", False):
-            return Response({"detail": "Method \"GET\" not allowed."}, status=status.HTTP_405_METHOD_NOT_ALLOWED)
-        return Response(
-            {
-                "detail": "Use POST to verify OTP and receive JWT tokens.",
-                "endpoint": "/api/otp/verify/",
-                "example_body": {"otp_token": "<token-from-otp-request>", "otp_code": "123456"},
-            },
-            status=status.HTTP_200_OK,
-        )
-
-    def post(self, request):
-        serializer = AccountOTPVerifySerializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        user = serializer.validated_data["user"]
-
-        refresh = RefreshToken.for_user(user)
-        return Response(
-            {
-                "success": True,
-                "message": "OTP verified successfully",
-                "access": str(refresh.access_token),
-                "refresh": str(refresh),
-                "user": {
-                    "id": user.id,
-                    "username": getattr(user, "username", None),
-                    "email": getattr(user, "email", None),
-                    "phoneno": getattr(user, "phoneno", None),
-                },
-            },
-            status=status.HTTP_200_OK,
-        )
-
-
-
 
 
 

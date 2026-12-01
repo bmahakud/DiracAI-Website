@@ -44,6 +44,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import VisionariesCarousel from "@/components/visionaries-carousel";
 import WatchDemoModal from "@/components/WatchDemoModal";
 
 interface Testimonial {
@@ -68,7 +69,6 @@ export default function LandingPage() {
   const [homeServices, setHomeServices] = useState<any[]>([]);
   const [homeProducts, setHomeProducts] = useState<any[]>([]);
   const [homeCertificates, setHomeCertificates] = useState<any[]>([]);
-  const [teamData, setTeamData] = useState<any[]>([]);
 
   // ── Hero video slideshow ──────────────────────────────────────────
   const [heroVideos, setHeroVideos] = useState<HeroVideoItem[]>([]);
@@ -153,16 +153,6 @@ export default function LandingPage() {
         }
       })
       .catch(err => console.error("Failed to fetch certificates", err));
-
-    // Fetch team data
-    fetch(`${API_URL}/api/team/`)
-      .then(res => res.json())
-      .then(data => {
-        if (Array.isArray(data)) {
-          setTeamData(data);
-        }
-      })
-      .catch(err => console.error("Failed to fetch team data", err));
 
     // Listen for admin live-edit updates
     const onConfigUpdate = () => {
@@ -1401,119 +1391,26 @@ export default function LandingPage() {
       </section>
 
       {/* Meet Our Visionaries Section */}
-      <section className="py-24 relative bg-white overflow-hidden text-[#0A1F44] border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-6 relative z-10 text-center mb-16 space-y-6">
-          <motion.div initial="hidden" whileInView="visible" viewport={{ once: true, margin: "-100px" }} variants={{ hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.1 } } }}>
-            <motion.div variants={{ hidden: { opacity: 0, y: 30 }, visible: { opacity: 1, y: 0, transition: { duration: 0.8, ease: "easeOut" } } }} className="w-24 h-1 bg-[#D4AF37] mx-auto mb-8"></motion.div>
-            <motion.h2 variants={{ hidden: { opacity: 0, y: 30 }, visible: { opacity: 1, y: 0, transition: { duration: 0.8, ease: "easeOut" } } }} className="text-4xl md:text-5xl lg:text-6xl font-sans font-black tracking-tight text-[#0A1F44] uppercase leading-[1.1]">
-              Meet Our Visionaries
-            </motion.h2>
-            <motion.p variants={{ hidden: { opacity: 0, y: 30 }, visible: { opacity: 1, y: 0, transition: { duration: 0.8, ease: "easeOut" } } }} className="text-lg md:text-xl text-[#0A1F44]/70 font-sans font-light leading-relaxed max-w-4xl mx-auto mt-6">
-              Our team is comprised of seasoned professionals with deep domain expertise in international trade, corporate governance, and strategic consulting, backed by decades of experience in diverse operational roles.
-            </motion.p>
-          </motion.div>
+      <section aria-labelledby="visionaries-heading" className="relative overflow-hidden border-b border-gray-200 bg-[#fafafa] py-6 text-[#0A1F44] lg:py-8">
+        <div className="mx-auto mb-6 max-w-3xl px-4 text-center lg:mb-12">
+          <div className="mx-auto mb-4 h-1 w-16 bg-[#D4AF37]" />
+          <h2 id="visionaries-heading" className="font-sans text-3xl font-black uppercase leading-tight tracking-tight sm:text-4xl lg:text-[40px]">
+            Meet Our Visionaries
+          </h2>
+          <p className="mx-auto mt-3 max-w-[640px] text-sm leading-relaxed text-[#0A1F44]/70 sm:text-base">
+            Our team is comprised of seasoned professionals with deep domain expertise in international trade, corporate governance, and strategic consulting, backed by decades of experience in diverse operational roles.
+          </p>
         </div>
 
-        {/* Scrolling Photo Marquee */}
-        <div className="w-full relative z-10 overflow-hidden space-y-1 md:space-y-2">
-          {(() => {
-            const activeTeam = teamData.filter((member: any) => member.status !== 'Alumni');
+        <VisionariesCarousel />
 
-            if (activeTeam.length === 0) {
-              return (
-                <div className="flex gap-1 md:gap-2 w-max overflow-hidden">
-                  {[...Array(15)].map((_, idx) => (
-                    <div key={idx} className="relative w-36 md:w-48 aspect-[4/5] bg-gray-200 animate-pulse rounded-sm flex-shrink-0"></div>
-                  ))}
-                </div>
-              );
-            }
-
-            return (
-              <>
-                {/* Row 1 - Moving Left (Fastest) */}
-                <motion.div
-                  className="flex gap-1 md:gap-2 w-max"
-                  animate={{ x: [0, "-50%"] }}
-                  transition={{ repeat: Infinity, duration: 30, ease: "linear" }}
-                >
-                  {Array.from({ length: Math.max(15, activeTeam.length) * 2 }).map((_, i) => activeTeam[i % activeTeam.length]).map((member, idx) => (
-                    <Link href={`/team/${member.name ? member.name.toLowerCase().replace(/ /g, '-') : ''}`} key={`r1-${idx}`} className="relative w-36 md:w-48 aspect-[4/5] overflow-hidden group cursor-pointer bg-gray-100 flex-shrink-0 block">
-                      <img
-                        src={member.image || '/placeholder.svg'}
-                        alt={member.name}
-                        loading={idx < 5 ? "eager" : "lazy"}
-                        decoding="async"
-                        className="w-full h-full object-cover filter grayscale group-hover:grayscale-0 transition-all duration-700 scale-100 group-hover:scale-105"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#0A1F44]/90 via-[#0A1F44]/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-4 md:p-6">
-                        <div className="text-white font-serif text-sm md:text-base font-bold translate-y-4 group-hover:translate-y-0 transition-transform duration-500">
-                          {member.name ? member.name.replace('Dr. ', '').split(' ')[0] : ''}
-                        </div>
-                      </div>
-                    </Link>
-                  ))}
-                </motion.div>
-
-                {/* Row 2 - Moving Left (Medium Speed) */}
-                <motion.div
-                  className="flex gap-1 md:gap-2 w-max"
-                  animate={{ x: [0, "-50%"] }}
-                  transition={{ repeat: Infinity, duration: 45, ease: "linear" }}
-                >
-                  {Array.from({ length: Math.max(15, activeTeam.length) * 2 }).map((_, i) => activeTeam[(activeTeam.length - 1 - (i % activeTeam.length))]).map((member, idx) => (
-                    <Link href={`/team/${member.name ? member.name.toLowerCase().replace(/ /g, '-') : ''}`} key={`r2-${idx}`} className="relative w-36 md:w-48 aspect-[4/5] overflow-hidden group cursor-pointer bg-gray-100 flex-shrink-0 block">
-                      <img
-                        src={member.image || '/placeholder.svg'}
-                        alt={member.name}
-                        loading={idx < 5 ? "eager" : "lazy"}
-                        decoding="async"
-                        className="w-full h-full object-cover filter grayscale group-hover:grayscale-0 transition-all duration-700 scale-100 group-hover:scale-105"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#0A1F44]/90 via-[#0A1F44]/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-4 md:p-6">
-                        <div className="text-white font-serif text-sm md:text-base font-bold translate-y-4 group-hover:translate-y-0 transition-transform duration-500">
-                          {member.name ? member.name.replace('Dr. ', '').split(' ')[0] : ''}
-                        </div>
-                      </div>
-                    </Link>
-                  ))}
-                </motion.div>
-
-                {/* Row 3 - Moving Left (Slowest) */}
-                <motion.div
-                  className="flex gap-1 md:gap-2 w-max"
-                  animate={{ x: [0, "-50%"] }}
-                  transition={{ repeat: Infinity, duration: 60, ease: "linear" }}
-                >
-                  {Array.from({ length: Math.max(15, activeTeam.length) * 2 }).map((_, i) => activeTeam[(i + Math.floor(activeTeam.length / 2)) % activeTeam.length]).map((member, idx) => (
-                    <Link href={`/team/${member.name ? member.name.toLowerCase().replace(/ /g, '-') : ''}`} key={`r3-${idx}`} className="relative w-36 md:w-48 aspect-[4/5] overflow-hidden group cursor-pointer bg-gray-100 flex-shrink-0 block">
-                      <img
-                        src={member.image || '/placeholder.svg'}
-                        alt={member.name}
-                        loading={idx < 5 ? "eager" : "lazy"}
-                        decoding="async"
-                        className="w-full h-full object-cover filter grayscale group-hover:grayscale-0 transition-all duration-700 scale-100 group-hover:scale-105"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#0A1F44]/90 via-[#0A1F44]/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-4 md:p-6">
-                        <div className="text-white font-serif text-sm md:text-base font-bold translate-y-4 group-hover:translate-y-0 transition-transform duration-500">
-                          {member.name ? member.name.replace('Dr. ', '').split(' ')[0] : ''}
-                        </div>
-                      </div>
-                    </Link>
-                  ))}
-                </motion.div>
-              </>
-            );
-          })()}
-        </div>
-
-        <div className="mt-16 flex justify-center relative z-10">
+        <div className="mt-3 flex justify-center lg:mt-10">
           <Link
             href="/leadership"
-            className="inline-flex items-center text-2xl font-bold text-black hover:text-[#245091] transition-colors duration-300 group/link tracking-tight"
+            className="group/link inline-flex items-center text-base font-bold text-black transition-colors hover:text-[#245091] sm:text-lg"
           >
             View Leadership Profile
-            <ChevronRight className="ml-1 w-7 h-7 transition-transform duration-300 group-hover/link:translate-x-2 stroke-[3]" />
+            <ChevronRight className="ml-1 size-5 stroke-[3] motion-safe:transition-transform motion-safe:group-hover/link:translate-x-1" />
           </Link>
         </div>
       </section>

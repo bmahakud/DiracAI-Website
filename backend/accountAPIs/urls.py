@@ -1,8 +1,9 @@
+from account.views import otp_authentication_disabled
 from django.urls import path
 from .views import AccountView,AccountViewwPk,BlacklistTokenUpdateView,UsersView, ProfileImageUploadAPIView, CreateAccountBasicView, UserCheckFromUserNameView,  ChangeUserTypeView,InstituteSearchView
 
 
-from .views import CreateOTPAccountWithPhoneView, AccountOTPRequestView, AccountOTPVerifyView, UserProfileGETPUTView, OfficeIDUploadAPIView, GovtID1UploadAPIView, GovtID2UploadAPIView, DOBCertUploadAPIView, EduDegreeView, SearchUserView, ContactAddPUTView, EduDegreeCreateView, DegreeNamesView, InstituteNamesView, EduDegreeDeleteView,AchievementsView, AddressView, VerifyCaptchaView, FewUsersView, UserSearchView
+from .views import UserProfileGETPUTView, OfficeIDUploadAPIView, GovtID1UploadAPIView, GovtID2UploadAPIView, DOBCertUploadAPIView, EduDegreeView, SearchUserView, ContactAddPUTView, EduDegreeCreateView, DegreeNamesView, InstituteNamesView, EduDegreeDeleteView,AchievementsView, AddressView, VerifyCaptchaView, FewUsersView, UserSearchView
 
 
 from .views import  CreateUseFullLinkView, GetUseFullLinksView, EditDeleteUseFullLinkView
@@ -58,17 +59,8 @@ urlpatterns = [
         path('institutenames/', InstituteNamesView.as_view()),
 
 
-        #path('sendotpforfirsttime/', SendOTPfirsttimeView().as_view()),
-
-        path('createaccountwithphonenum/',CreateAccountBasicView.as_view()),
-
-
-
-        path('setotpaspswd/<username>/',CreateOTPAccountWithPhoneView.as_view()),
-
-        path('otp/request/', AccountOTPRequestView.as_view()),
-        path('otp/verify/', AccountOTPVerifyView.as_view()),
-
+        path('createaccountwithphonenum/', CreateAccountBasicView.as_view()),
+        path('setotpaspswd/<username>/', otp_authentication_disabled),
 
         path('getuserfromusername/<username>', UserCheckFromUserNameView.as_view()),
 

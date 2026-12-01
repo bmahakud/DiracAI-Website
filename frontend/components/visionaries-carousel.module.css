@@ -1,0 +1,257 @@
+.carousel {
+  position: relative;
+  --card-width: 82px;
+  --card-height: calc(var(--card-width) * 1.25);
+  --column-gap: 5px;
+  --row-gap: 5px;
+  --reveal-offset: 8px;
+}
+
+.rows {
+  display: grid;
+  gap: var(--row-gap);
+}
+
+.viewport {
+  min-width: 0;
+  overflow: clip;
+}
+
+.viewport:focus-visible {
+  outline: 2px solid #d4af37;
+  outline-offset: 2px;
+}
+
+.track,
+.cards {
+  display: flex;
+  width: max-content;
+}
+
+.cards {
+  flex: none;
+  gap: var(--column-gap);
+  padding-inline-end: var(--column-gap);
+}
+
+.card {
+  position: relative;
+  flex: none;
+  width: var(--card-width);
+  height: var(--card-height);
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+.photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 30%;
+  filter: grayscale(100%);
+  transition: filter 300ms ease;
+}
+
+.reveal {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border-radius: inherit;
+}
+
+.reveal:focus-visible {
+  outline: 2px solid #d4af37;
+  outline-offset: -2px;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  padding: 5px;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  color: white;
+  background: linear-gradient(0deg, rgb(10 31 68 / 94%), rgb(10 31 68 / 65%) 31%, transparent 65%);
+  transition: opacity 300ms ease, visibility 300ms;
+}
+
+.details {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
+  transform: translateY(var(--reveal-offset));
+  transition: transform 300ms ease;
+}
+
+.linkedin {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 2px;
+  color: white;
+  background: #0a1f44;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 300ms ease, visibility 300ms;
+}
+
+.linkedin:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
+
+.card:is([data-open="true"], :has(:focus-visible)) .photo {
+  filter: grayscale(0%);
+}
+
+.card:is([data-open="true"], :has(:focus-visible)) .linkedin,
+.card:is([data-open="true"], :has(:focus-visible)) .overlay {
+  visibility: visible;
+  opacity: 1;
+}
+
+.card:is([data-open="true"], :has(:focus-visible)) .details {
+  transform: translateY(0);
+}
+
+/* Profiles without a loadable photo keep their details without a substitute image. */
+.card[data-open]:not(:has(.photo:not([hidden]))) .overlay {
+  visibility: visible;
+  opacity: 1;
+  background: #0a1f44;
+}
+
+.card[data-open]:not(:has(.photo:not([hidden]))) .details {
+  transform: none;
+}
+
+.moving {
+  animation-name: slide;
+  animation-duration: var(--duration);
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes slide {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+
+  to {
+    transform: translate3d(var(--travel), 0, 0);
+  }
+}
+
+.carousel[data-paused="true"] .moving,
+.viewport:has(:focus-visible) .moving,
+.moving:has(.card[data-open="true"]) {
+  animation-play-state: paused;
+}
+
+@media (hover: hover) {
+  .moving:has(.card:hover) {
+    animation-play-state: paused;
+  }
+
+  .card:hover .photo {
+    filter: grayscale(0%);
+  }
+
+  .card:hover .linkedin,
+  .card:hover .overlay {
+    visibility: visible;
+    opacity: 1;
+  }
+
+  .card:hover .details {
+    transform: translateY(0);
+  }
+}
+
+/* Keep focused originals in a native scroller without restarting the animation clock. */
+.viewport:has(:focus-visible) {
+  overflow-x: auto;
+}
+
+.viewport:has(:focus-visible) .moving {
+  transform: none !important;
+}
+
+.viewport:has(:focus-visible) .copy {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .carousel {
+    --card-width: 96px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .carousel {
+    --card-width: clamp(100px, calc(100vw / 14 - var(--column-gap)), 165px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewport {
+    overflow-x: auto;
+  }
+
+  .moving {
+    animation: none;
+  }
+
+  .copy {
+    display: none;
+  }
+
+  .carousel {
+    --reveal-offset: 0px;
+  }
+
+  .photo,
+  .linkedin,
+  .overlay,
+  .details {
+    transition: none;
+  }
+}
+
+.pause {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  transform: translateX(-50%);
+  padding: 0.375rem 0.625rem;
+  background: white;
+  color: #0a1f44;
+  font-size: 0.75rem;
+}
+
+.pause:not(:focus-within) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pause {
+    display: none;
+  }
+}

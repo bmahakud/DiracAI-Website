@@ -545,8 +545,12 @@ def registration2_view(request, *args, **kwargs):
 
 
 
-def sendotp_view(request):
-    return render(request, 'account/register2.html')
+@csrf_exempt
+def otp_authentication_disabled(request, **kwargs):
+    return JsonResponse(
+        {'code': 'otp_disabled', 'detail': 'OTP authentication has been disabled.'},
+        status=410,
+    )
 
 
 
@@ -652,3 +656,56 @@ class BlogCommentAdminViewSet(viewsets.ModelViewSet):
     serializer_class = BlogCommentAdminSerializer
     permission_classes = [IsAdminUser]
     parser_classes = [parsers.JSONParser]
+
+
+class PublicTeamDirectoryAPI(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        from account.employee_models import EmployeeProfile
+        from account.employee_serializers import PublicEmployeeSerializer
+
+        team = list(TeamMemberSerializer(TeamMember.objects.filter(status="Active").order_by("name"), many=True, context={"request": request}).data)
+        employees = EmployeeProfile.objects.filter(status="active", user__is_active=True).select_related("user")
+        employee_data = PublicEmployeeSerializer(employees, many=True, context={"request": request}).data
+
+        for member in team:
+            member["directory_id"] = f"team-{member.get('id')}"
+            member["phone"] = member.get("phone") or ""
+            member["designation"] = member.get("role") or ""
+            member["member_type"] = member.get("member_type") or "employee"
+        for employee in employee_data:
+            team.append({
+                "directory_id": f"employee-{employee['id']}",
+                "id": employee["id"],
+                "name": employee["name"],
+                "role": employee.get("designation") or "Employee",
+                "designation": employee.get("designation") or "Employee",
+                "phone": employee.get("phone") or "",
+                "image": employee.get("profile_pic"),
+                "status": "Active",
+                "member_type": "employee",
+            })
+        return Response(team)
+
+
+class EmployeeChangePasswordAPI(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        user = request.user
+        current = request.data.get("current_password", "")
+        new = request.data.get("new_password", "")
+        if not user.check_password(current):
+            return Response({"current_password": ["Current password is incorrect."]}, status=400)
+        try:
+            validate_password(new, user=user)
+        except DjangoValidationError as exc:
+            return Response({"new_password": exc.messages}, status=400)
+        user.set_password(new)
+        user.save(update_fields=["password"])
+        return Response({"success": True, "detail": "Password updated. Please sign in again on your other devices."})

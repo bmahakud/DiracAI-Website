@@ -4,6 +4,8 @@ from django.utils.html import strip_tags
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
 from django.db.models import F
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from .models import (
     Testimonial,
@@ -25,6 +27,19 @@ from django.contrib.auth import get_user_model
 User = get_user_model()
 from account.employee_models import EmployeeProfile
 from account.employee_serializers import PublicEmployeeSerializer
+
+
+class AdminTokenObtainPairSerializer(TokenObtainPairSerializer):
+    """Issue the standard JWT pair only to active Django staff/admin accounts."""
+
+    def validate(self, attrs):
+        token_data = super().validate(attrs)
+        if not (self.user.is_staff or self.user.is_superuser):
+            raise AuthenticationFailed(
+                "No active account found with the given credentials",
+                code="no_active_account",
+            )
+        return token_data
 
 # ======================================================
 # TEAM MEMBER (UNCHANGED)

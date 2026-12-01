@@ -223,7 +223,7 @@ const handleAdminSubmit = async (e: React.FormEvent) => {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background to-secondary/20 p-4">
-      <div className="bg-card border border-border rounded-3xl shadow-2xl px-6 py-8 md:px-8 md:py-12 w-full max-w-md flex flex-col items-center space-y-6">
+      <div className="bg-card border-0 rounded-3xl shadow-[0_12px_36px_rgba(15,23,42,0.14)] px-6 py-8 md:px-8 md:py-12 w-full max-w-md flex flex-col items-center space-y-6">
 
         {/* Logo */}
         <div className="flex flex-col items-center gap-2">
@@ -273,6 +273,7 @@ const handleAdminSubmit = async (e: React.FormEvent) => {
             <User className="w-4 h-4" />
             Employee
           </button>
+
         </div>
 
         {/* Error Message */}
@@ -414,6 +415,7 @@ const handleAdminSubmit = async (e: React.FormEvent) => {
             </form>
           </div>
         )}
+
       </div>
     </div>
   );

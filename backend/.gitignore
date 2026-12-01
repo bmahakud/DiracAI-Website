@@ -34,3 +34,8 @@ echo "package-lock.json" >> .gitignore
 echo "npm-debug.log*" >> .gitignore
 echo ".npm" >> .gitignore
 
+
+.diracpulse-login-cache/
+
+/.diracpulse-dev-media/
+!.env.diracpulse.example

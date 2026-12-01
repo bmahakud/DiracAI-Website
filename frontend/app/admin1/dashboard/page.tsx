@@ -134,12 +134,15 @@ interface Employee {
   email?: string;
   phone?: string;
   is_active?: boolean;
+  account_is_active?: boolean;
+  joining_date?: string | null;
   private_project?: any;
   private_project_id?: string | number | null;
   private_project_title?: string;
   employee_id: string;         // unique ID (e.g., DI10001)
   name: string;
   designation: string;         // from dropdown list
+  department?: string;
   profile_pic: string | File | null;
   location: string;
   employment_type: string;     // e.g., Full-time, Intern
@@ -147,7 +150,7 @@ interface Employee {
   documents: string | File | null;
   joining_documents: string | File | null;
   documents_submitted_to_admin: string | File | null;
-  status: "active" | "inactive";
+  status: "active" | "inactive" | "on_leave";
   linkedin_url?: string;
   created_at: string;
   updated_at: string;
@@ -2806,7 +2809,7 @@ function AdminDashboardContent() {
 
   const handleTabChange = (tab: string) => {
     setActiveTab(tab);
-    router.replace(`/admin1/dashboard?tab=${tab}`, { scroll: false });
+    router.push(`/admin1/dashboard?tab=${tab}`, { scroll: false });
   };
   const auth = useAuth("admin");
   const [user, setUser] = useState<{ username?: string } | null>(null);
@@ -3260,6 +3263,7 @@ function AdminDashboardContent() {
   const [loadingPrivateProjects, setLoadingPrivateProjects] = useState(true);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [loadingEmployees, setLoadingEmployees] = useState(true);
+  const [employeeLoadError, setEmployeeLoadError] = useState("");
   const [isAddEmployeeModalOpen, setIsAddEmployeeModalOpen] = useState(false);
   const [isEditEmployeeModalOpen, setIsEditEmployeeModalOpen] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
@@ -3525,6 +3529,51 @@ function AdminDashboardContent() {
                   ? v.items
                   : [];
 
+        const fetchAllEmployeeProfiles = async () => {
+          if (!cancelled) {
+            setLoadingEmployees(true);
+            setEmployeeLoadError("");
+          }
+          try {
+            const allEmployees: Employee[] = [];
+            let page = 1;
+            while (true) {
+              const response = await auth.authFetch(
+                `${API_URL}/api/employees/?page=${page}&page_size=100`,
+                { method: "GET" }
+              );
+              if (!response.ok) {
+                throw new Error(`Employee list request failed (${response.status})`);
+              }
+              const payload = await response.json();
+              if (payload?.success === false || payload?.error) {
+                throw new Error("The employee list API returned an error.");
+              }
+
+              const results = listify(payload) as Employee[];
+              allEmployees.push(...results);
+              const hasNextPage = Boolean(payload?.next);
+              const expectedCount = Number(payload?.count);
+              const hasUnfetchedRows = Number.isFinite(expectedCount) && allEmployees.length < expectedCount;
+              if (!hasNextPage && !hasUnfetchedRows) break;
+              if (results.length === 0) {
+                throw new Error("Employee pagination ended before all records were retrieved.");
+              }
+              page += 1;
+            }
+
+            if (!cancelled) setEmployees(allEmployees);
+          } catch (error) {
+            console.error("Error fetching employee records:", error);
+            if (!cancelled) {
+              setEmployees([]);
+              setEmployeeLoadError("Employee records could not be loaded.");
+            }
+          } finally {
+            if (!cancelled) setLoadingEmployees(false);
+          }
+        };
+
         let compact: any = null;
 
         try {
@@ -3619,13 +3668,6 @@ function AdminDashboardContent() {
             const arr = listify(compact.testimonials);
             if (!cancelled) setTestimonials(arr);
           }
-          if (!cancelled && compact.employees) {
-            const arr = listify(compact.employees);
-            if (!cancelled) {
-              setEmployees(arr);
-              setLoadingEmployees(false);
-            }
-          }
           if (!cancelled && (compact.leave_requests || compact.leaveRequests)) {
             const raw = compact.leave_requests ?? compact.leaveRequests;
             const arr = listify(raw);
@@ -3664,6 +3706,7 @@ function AdminDashboardContent() {
           }
 
           if (!cancelled) setLoadingProjects(false);
+          await fetchAllEmployeeProfiles();
           return;
         }
 
@@ -3710,7 +3753,6 @@ function AdminDashboardContent() {
           auth.authFetch(`${API_URL}/api/services/`, { method: "GET" }),
           auth.authFetch(`${API_URL}/api/it-solutions/`, { method: "GET" }),
           auth.authFetch(`${API_URL}/api/testimonials/`, { method: "GET" }),
-          auth.authFetch(`${API_URL}/api/employees/?nopaginate=true`, { method: "GET" }),
           auth.authFetch(`${API_URL}/api/leave-requests/`, { method: "GET" }),
           auth.authFetch(`${API_URL}/api/overtime-requests/`, { method: "GET" }),
           auth.authFetch(`${API_URL}/api/employee-documents/`, { method: "GET" }),
@@ -3726,11 +3768,12 @@ function AdminDashboardContent() {
           servicesRes,
           solutionsRes,
           testimonialsRes,
-          employeesRes,
           leaveRes,
           overtimeRes,
           docsRes,
         ] = (await Promise.allSettled(requests)).map((r) => (r.status === "fulfilled" ? r.value : null));
+
+        await fetchAllEmployeeProfiles();
 
         if (!cancelled && teamRes?.ok) {
           const teamData = await teamRes.json().catch(() => []);
@@ -3774,12 +3817,6 @@ function AdminDashboardContent() {
           const testimonialsData = await testimonialsRes.json().catch(() => []);
           if (!cancelled) setTestimonials(Array.isArray(testimonialsData) ? testimonialsData : testimonialsData?.results || []);
         }
-        if (!cancelled && employeesRes?.ok) {
-          const employeesData = await employeesRes.json().catch(() => []);
-          const arr = Array.isArray(employeesData) ? employeesData : employeesData.results || [];
-          if (!cancelled) setEmployees(Array.isArray(arr) ? arr : []);
-        }
-        if (!cancelled) setLoadingEmployees(false);
         if (!cancelled && leaveRes?.ok) {
           const leaveData = await leaveRes.json().catch(() => []);
           if (!cancelled) setLeaveRequests(Array.isArray(leaveData) ? leaveData : leaveData?.results || []);
@@ -8784,7 +8821,7 @@ function AdminDashboardContent() {
       const matchesDesignation =
         employeeDesignationFilter === "all" || e.designation === employeeDesignationFilter;
       const matchesStatus =
-        employeeStatusFilter === "all" || e.status === employeeStatusFilter;
+        employeeStatusFilter === "all" || lower(e.status) === employeeStatusFilter;
       return matchesSearch && matchesDesignation && matchesStatus;
     })
     .sort((a, b) => {
@@ -8866,6 +8903,9 @@ function AdminDashboardContent() {
                   </p>
                 </div>
               </div>
+              <Link href="/admin1/dashboard/attendance" className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">
+                <Clock className="h-4 w-4" /> Attendance Management
+              </Link>
             </div>
           </motion.div>
 
@@ -9394,6 +9434,7 @@ function AdminDashboardContent() {
                           <option value="all">All Status</option>
                           <option value="active">Active</option>
                           <option value="inactive">Inactive</option>
+                          <option value="on_leave">On leave</option>
                         </select>
                         <div className="flex items-center gap-2">
                           <Badge variant="outline" className="text-xs">
@@ -9434,6 +9475,10 @@ function AdminDashboardContent() {
                           Please wait while employee records are being loaded
                         </p>
                       </CardContent>
+                    </Card>
+                  ) : employeeLoadError ? (
+                    <Card className="border border-red-200 bg-red-50 p-5 text-sm text-red-700">
+                      <CardContent className="p-0">{employeeLoadError}</CardContent>
                     </Card>
                   ) : filteredEmployees.length === 0 ? (
                     <Card className="text-center py-12">
@@ -9483,11 +9528,14 @@ function AdminDashboardContent() {
                                 <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Name</th>
                                 <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Employee ID</th>
                                 <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Email</th>
+                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Department</th>
                                 <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Phone</th>
                                 <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Designation</th>
+                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Joining Date</th>
                                 <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Employment Type</th>
                                 <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Location</th>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Status</th>
+                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Employee Status</th>
+                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Account Status</th>
                                 <th className="text-right px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Actions</th>
                               </tr>
                             </thead>
@@ -9551,6 +9599,9 @@ function AdminDashboardContent() {
                                         {emailDisplay}
                                       </p>
                                     </td>
+                                    <td className="px-3 py-2.5">
+                                      <p className="text-xs text-gray-700">{employee.department || "-"}</p>
+                                    </td>
                                     <td className="px-3 py-2.5 whitespace-nowrap">
                                       <p className="text-xs text-gray-700">{phoneDisplay}</p>
                                     </td>
@@ -9558,6 +9609,13 @@ function AdminDashboardContent() {
                                       <Badge variant="outline" className="text-[11px] font-normal truncate max-w-[120px] 2xl:max-w-none px-2 py-0.5" title={employee.designation}>
                                         {employee.designation}
                                       </Badge>
+                                    </td>
+                                    <td className="px-3 py-2.5 whitespace-nowrap">
+                                      <p className="text-xs text-gray-700">
+                                        {(employee.joining_date || employee.created_at)
+                                          ? new Date(employee.joining_date || employee.created_at).toLocaleDateString()
+                                          : "-"}
+                                      </p>
                                     </td>
                                     <td className="px-3 py-2.5 whitespace-nowrap">
                                       <p className="text-xs text-gray-700 capitalize">{employee.employment_type || "-"}</p>
@@ -9572,6 +9630,11 @@ function AdminDashboardContent() {
                                         className={`text-[11px] px-2 py-0.5 ${employee.status === "active" ? "bg-green-500 hover:bg-green-600" : "bg-gray-500 hover:bg-gray-600"}`}
                                       >
                                         {employee.status}
+                                      </Badge>
+                                    </td>
+                                    <td className="px-3 py-2.5 whitespace-nowrap">
+                                      <Badge className={`text-[11px] px-2 py-0.5 ${employee.account_is_active === true ? "bg-green-500 hover:bg-green-600" : employee.account_is_active === false ? "bg-gray-500 hover:bg-gray-600" : "bg-amber-500 hover:bg-amber-600"}`}>
+                                        {employee.account_is_active === true ? "Active" : employee.account_is_active === false ? "Inactive" : "Unknown"}
                                       </Badge>
                                     </td>
                                     <td className="px-3 py-2.5 whitespace-nowrap text-right">

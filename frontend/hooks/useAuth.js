@@ -16,6 +16,9 @@ import {
   cleanLegacyAuthData,
 } from "@/lib/auth-tokens";
 
+// Rotating refresh tokens are single-use. Share the exchange across requests in the same panel.
+const refreshRequests = new Map();
+
 export default function useAuth(roleScope) {
   const ctx = useAuthContext();
 
@@ -61,43 +64,55 @@ export default function useAuth(roleScope) {
   // Token Refresh for specific scope
   // --------------------------------------------------------------------------
   const refreshAuthToken = useCallback(
-    async (scope) => {
-      const refreshToken =
-        scope === "admin" ? getAdminRefreshToken() : getEmployeeRefreshToken();
-
+    (scope, expiredAccess) => {
+      const getRefresh = scope === "admin" ? getAdminRefreshToken : getEmployeeRefreshToken;
+      const getAccess = scope === "admin" ? getAdminAccessToken : getEmployeeAccessToken;
+      const refreshToken = getRefresh();
       if (!refreshToken) return null;
 
-      try {
-        const res = await fetch(`${API_URL}/api/token/refresh/`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refresh: refreshToken }),
-        });
+      const existing = refreshRequests.get(scope);
+      if (existing?.refreshToken === refreshToken && existing.expiredAccess === expiredAccess) {
+        return existing.request;
+      }
+      if (getAccess() !== expiredAccess) {
+        return existing?.expiredAccess === expiredAccess && existing.access === getAccess()
+          ? existing.access
+          : null;
+      }
 
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.access) {
-            if (scope === "admin") {
-              setAdminTokens(data.access, data.refresh || refreshToken);
-            } else {
-              setEmployeeTokens(data.access, data.refresh || refreshToken);
-            }
+      const rotation = { refreshToken, expiredAccess, access: null, request: null };
+      refreshRequests.set(scope, rotation);
+      rotation.request = (async () => {
+        try {
+          const res = await fetch(`${API_URL}/api/token/refresh/`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ refresh: refreshToken }),
+          });
+          const data = res.ok ? await res.json() : null;
+          if (getRefresh() !== refreshToken || getAccess() !== expiredAccess) return null;
+
+          if (data?.access) {
+            rotation.access = data.access;
+            const setTokens = scope === "admin" ? setAdminTokens : setEmployeeTokens;
+            setTokens(data.access, data.refresh || refreshToken);
             window.dispatchEvent(new Event("authChanged"));
             return data.access;
           }
-        } else {
-          // Token is dead
-          if (scope === "admin") {
-            clearAdminTokens();
-          } else {
-            clearEmployeeTokens();
+
+          if (res.status === 400 || res.status === 401 || res.status === 403) {
+            const clearTokens = scope === "admin" ? clearAdminTokens : clearEmployeeTokens;
+            clearTokens();
+            window.dispatchEvent(new Event("authChanged"));
           }
-          window.dispatchEvent(new Event("authChanged"));
+        } catch (err) {
+          console.error("Token refresh network error:", err);
+        } finally {
+          if (!rotation.access && refreshRequests.get(scope) === rotation) refreshRequests.delete(scope);
         }
-      } catch (err) {
-        console.error("Token refresh network error:", err);
-      }
-      return null;
+        return null;
+      })();
+      return rotation.request;
     },
     []
   );
@@ -161,9 +176,10 @@ export default function useAuth(roleScope) {
       // 1. Try Bearer authentication
       let res = await executeRequest(token, "Bearer");
 
-      // 2. If 401 Unauthorized, attempt refresh for this specific scope
-      if (res.status === 401) {
-        const refreshedToken = await refreshAuthToken(scope);
+      const invalidToken = res.status === 401 || (res.status === 403
+        && (await res.clone().json().catch(() => null))?.code === "token_not_valid");
+      if (invalidToken && !options.signal?.aborted) {
+        const refreshedToken = await refreshAuthToken(scope, token);
         if (refreshedToken) {
           res = await executeRequest(refreshedToken, "Bearer");
         } else {

@@ -50,6 +50,7 @@ from .employee_admin_views import (
     EmployeeTicketCommentsFlatAPI,
     EmployeeTicketCommentDetailAPI,
     EmployeeSetPasswordAPI,
+    EmployeeRevokeMobileSessionsAPI,
     LeaveBalanceAPI,
     EmployeeMeAPI,
     EmployeesAPI,
@@ -72,9 +73,12 @@ from .private_project_views import (
     PrivateProjectAttachmentDetailAPI,
 )
 from .dashboard_views import DashboardSummaryAPI
+from .attendance_views import AdminAttendanceAPI, AdminAttendanceCorrectionAPI, AttendanceSelfieAPI, EmployeeAttendanceAPI, ServerTimeAPI
 from rest_framework.routers import DefaultRouter
 from .views import (
     LoginView,
+    EmployeeChangePasswordAPI,
+    PublicTeamDirectoryAPI,
     TeamMemberViewSet,
     BlogViewSet,
     BlogListAPI,
@@ -97,6 +101,18 @@ router.register(r"admin/blog-comments", BlogCommentAdminViewSet, basename="admin
 app_name = 'account'
 
 urlpatterns = [
+    path('api/server-time/', ServerTimeAPI.as_view(), name='server-time'),
+    path('api/attendance/office/', EmployeeAttendanceAPI.as_view(), {'resource': 'office'}, name='attendance-office'),
+    path('api/attendance/punches/<int:punch_id>/selfie/', AttendanceSelfieAPI.as_view(), name='attendance-selfie'),
+    path('api/attendance/check-in/', EmployeeAttendanceAPI.as_view(), {'action': 'check-in'}, name='attendance-check-in'),
+    path('api/attendance/check-out/', EmployeeAttendanceAPI.as_view(), {'action': 'check-out'}, name='attendance-check-out'),
+    path('api/attendance/today/', EmployeeAttendanceAPI.as_view(), {'resource': 'today'}, name='attendance-today'),
+    path('api/attendance/history/', EmployeeAttendanceAPI.as_view(), {'resource': 'history'}, name='attendance-history'),
+    path('api/attendance/summary/', EmployeeAttendanceAPI.as_view(), {'resource': 'summary'}, name='attendance-summary'),
+    path('api/admin/attendance/', AdminAttendanceAPI.as_view(), name='admin-attendance'),
+    path('api/admin/attendance/check-ins/<int:check_in_id>/correct-check-out/', AdminAttendanceCorrectionAPI.as_view(), name='admin-attendance-correction'),
+    path('api/admin/attendance/summary/', AdminAttendanceAPI.as_view(), {'summary_only': True}, name='admin-attendance-summary'),
+    path('api/admin/attendance/employee/<int:employee_id>/', AdminAttendanceAPI.as_view(), name='admin-employee-attendance'),
     path("api/blogs/", BlogListAPI.as_view(), name="public-blog-list"),
     path("api/blogs/<slug:slug>/", BlogDetailAPI.as_view(), name="public-blog-detail"),
     path("api/blogs/<slug:slug>/comments/", BlogCommentListCreateAPI.as_view(), name="public-blog-comments"),
@@ -125,6 +141,7 @@ urlpatterns = [
     path('api/employees/<int:pk>/', EmployeeDetailAPI.as_view(), name='employee-detail'),
     path('api/employees/<int:pk>/documents/<int:doc_id>/', EmployeeDocumentFileAPI.as_view(), name='employee-document-file'),
     path('api/employees/<int:pk>/set-password', EmployeeSetPasswordAPI.as_view(), name='employee-set-password-noslash'),
+    path('api/employees/<int:pk>/revoke-mobile-sessions/', EmployeeRevokeMobileSessionsAPI.as_view(), name='employee-revoke-mobile-sessions'),
     path('api/employees/<int:pk>/set-password/', EmployeeSetPasswordAPI.as_view(), name='employee-set-password'),
     path('api/leave-requests', LeaveRequestsAPI.as_view(), name='leave-requests-noslash'),
     path('api/leave-requests/', LeaveRequestsAPI.as_view(), name='leave-requests'),
@@ -261,8 +278,10 @@ path(
     path('api/admin/contact-inquiries/<int:pk>/', ContactInquiryAdminAPI.as_view(), name='admin-contact-inquiries-detail'),
     path('api/admin/contact-inquiries/<int:pk>/reply/', ContactInquiryReplyAPI.as_view(), name='admin-contact-inquiries-reply'),
 
-    # ✅ EMPLOYEE AUTHENTICATION WITH OTP
+    # ✅ EMPLOYEE AUTHENTICATION
     path('api/employee/', include('account.employee_urls')),
+    path('api/employee/change-password/', EmployeeChangePasswordAPI.as_view(), name='employee-change-password'),
+    path('api/public-team/', PublicTeamDirectoryAPI.as_view(), name='public-team-directory'),
 
     # -------- REGULAR ACCOUNT VIEWS --------
     path('alreadyauthenticated/', views.alreadyAuthenticated, name="alreadyAuthenticated"),
@@ -271,7 +290,6 @@ path(
     path('registration/', views.registration2_view, name="registration"),
     path('registrationdone/', views.registrationdone_view, name="registrationdone"),
     path('login/', views.login_view, name="login"),
-    path('sendotp/', views.sendotp_view, name="send_otp"),
     path('registeremployee/', views.employeeregister_view, name="registeremployee"),
     path('contactus/', views.contact_view, name="contactusview"),
     path('registrationsuccess/', views.registrationsuccess_view, name="registersuccess"),
@@ -306,6 +324,7 @@ path(
     path("api/employee-daily-reports", DailyReportsAPI.as_view(), name="employee-daily-reports-noslash"),
     path("api/employee-daily-reports/<int:pk>/", DailyReportDetailAPI.as_view(), name="employee-daily-reports-detail"),
     path("api/employee-daily-reports/<int:pk>", DailyReportDetailAPI.as_view(), name="employee-daily-reports-detail-noslash"),
+
 ]
 
 # Add static files

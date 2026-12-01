@@ -1,13 +1,13 @@
 ﻿
-from pathlib import Path
-from datetime import timedelta
 import os
-
-#import wordpress_api
+from pathlib import Path
+from datetime import date, time, timedelta
+from ipaddress import ip_network
+from dotenv import dotenv_values, load_dotenv #import wordpress_api
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
-
+load_dotenv(BASE_DIR / ".env", override=False)
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
@@ -16,9 +16,146 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() in ('true', '1')
 
-ALLOWED_HOSTS = ['.tgrwa.in','64.227.149.67','localhost','127.0.0.1','192.168.29.12']
+
+
+DIRACPULSE_LOCAL_WEB_ORIGINS = (
+
+    'http://localhost:8081',
+
+    'http://127.0.0.1:8081',
+
+    'http://localhost:3000',
+
+    'http://127.0.0.1:3000',
+
+) if DEBUG else ()
+
+DIRACPULSE_DEV_LAN_HOST = os.environ.get('DIRACPULSE_DEV_LAN_HOST', '').strip()
+
+if DEBUG and DIRACPULSE_DEV_LAN_HOST:
+
+    DIRACPULSE_LOCAL_WEB_ORIGINS += (f'http://{DIRACPULSE_DEV_LAN_HOST}:8081',)
+
+
+
+ALLOWED_HOSTS = [
+
+    '.tgrwa.in',
+
+    '64.227.149.67',
+
+    'localhost',
+
+    '127.0.0.1',
+
+    '192.168.29.12',
+
+    '192.168.0.124',
+
+]
+
+ALLOWED_HOSTS += os.environ.get('DIRACPULSE_ALLOWED_HOSTS', '').split()
+
+DIRACPULSE_WEB_ORIGINS = os.environ.get('DIRACPULSE_WEB_ORIGINS', '').split()
+
+# Read MSG91 credentials and parameters directly from the backend .env.
+
+_msg91_env = dotenv_values(BASE_DIR / '.env', interpolate=False)
+
+MSG91_AUTH_KEY = (_msg91_env.get('MSG91_AUTH_KEY') or '').strip()
+
+MSG91_TEMPLATE_ID = (_msg91_env.get('MSG91_TEMPLATE_ID') or '65e8726fd6fc053b95688c52').strip()
+
+MSG91_OTP_LENGTH = int(_msg91_env.get('MSG91_OTP_LENGTH') or '4')
+
+MSG91_OTP_EXPIRY = int(_msg91_env.get('MSG91_OTP_EXPIRY') or '5')
+
+del _msg91_env
+
+OTP_RESEND_COOLDOWN_SECONDS = int(os.environ.get('OTP_RESEND_COOLDOWN_SECONDS', '60'))
+
+OTP_MAX_ATTEMPTS = int(os.environ.get('OTP_MAX_ATTEMPTS', '3'))
+
+OTP_PHONE_REQUESTS_PER_HOUR = int(os.environ.get('OTP_PHONE_REQUESTS_PER_HOUR', '5'))
+
+OTP_IP_REQUESTS_PER_HOUR = int(os.environ.get('OTP_IP_REQUESTS_PER_HOUR', '30'))
+
+OTP_IP_VERIFICATIONS_PER_HOUR = int(os.environ.get('OTP_IP_VERIFICATIONS_PER_HOUR', '60'))
+
+OTP_TRUSTED_PROXY_NETWORKS = tuple(
+
+    ip_network(network) for network in os.environ.get('OTP_TRUSTED_PROXY_NETWORKS', '').split()
+
+)
+
+# MSG91 documents a maximum of two resends for a code.
+
+OTP_MAX_RESENDS = int(os.environ.get('OTP_MAX_RESENDS', '2'))
+
+LOGGING = {
+
+    'version': 1,
+
+    'disable_existing_loggers': False,
+
+    'handlers': {'otp_console': {'class': 'logging.StreamHandler'}},
+
+    'loggers': {
+
+        'account.otp': {'handlers': ['otp_console'], 'level': 'INFO', 'propagate': False},
+
+    },
+
+}
+
+if MSG91_OTP_LENGTH != 4:
+
+    raise ValueError('Employee SMS authentication requires MSG91_OTP_LENGTH=4.')
+
+if not (
+
+    1 <= MSG91_OTP_EXPIRY <= 10080
+
+    and 1 <= OTP_RESEND_COOLDOWN_SECONDS < MSG91_OTP_EXPIRY * 60
+
+    and 0 <= OTP_MAX_RESENDS <= 2
+
+    and all(1 <= limit <= 32767 for limit in (
+
+        OTP_MAX_ATTEMPTS, OTP_PHONE_REQUESTS_PER_HOUR,
+
+        OTP_IP_REQUESTS_PER_HOUR, OTP_IP_VERIFICATIONS_PER_HOUR,
+
+    ))
+
+):
+
+    raise ValueError('Invalid employee OTP expiry, cooldown or rate limits.')
+
+
+
+# Last accepted attendance second of each workday in Asia/Kolkata.
+
+ATTENDANCE_DAILY_CUTOFF_IST = time.fromisoformat(os.environ.get('ATTENDANCE_DAILY_CUTOFF_IST', '23:59:59'))
+
+if ATTENDANCE_DAILY_CUTOFF_IST.tzinfo is not None or ATTENDANCE_DAILY_CUTOFF_IST.microsecond:
+
+    raise ValueError('ATTENDANCE_DAILY_CUTOFF_IST must be a local time in HH:MM:SS format.')
+
+
+
+# Company holidays as space-separated YYYY-MM-DD dates on the IST calendar.
+
+ATTENDANCE_HOLIDAYS_IST = frozenset(
+
+    date.fromisoformat(day) for day in os.environ.get('ATTENDANCE_HOLIDAYS_IST', '').split()
+
+)
+
+
+
 
  
 #BASE_URL = "http://192.168.29.12:8000"
@@ -61,6 +198,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'rest_framework_simplejwt',
+    'rest_framework_simplejwt.token_blacklist',
     'django_filters',
     'corsheaders',
     'storages',
@@ -73,16 +211,15 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
-    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
-CORS_ALLOW_ALL_ORIGINS = True 
 
 ROOT_URLCONF = 'myproject.urls'
 
@@ -234,7 +371,7 @@ MEDIA_ROOT = os.path.join(BASE_DIR, 'media_cdn')
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'account.authentication.CookieJWTAuthentication',
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'account.authentication.DiracPulseJWTAuthentication',
     ),
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     "DEFAULT_THROTTLE_RATES": {
@@ -274,11 +411,10 @@ CONTACT_EMAIL = 'contact@diracai.com'
 EMAIL_USE_TLS = True
 
 # ========== CORS SETTINGS ==========
-# Allow all origins for development
-CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = True
+CORS_EXPOSE_HEADERS = ["Retry-After"]
 
-# Specific allowed origins (optional)
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
@@ -286,6 +422,8 @@ CORS_ALLOWED_ORIGINS = [
     "http://127.0.0.1:8000",
     "http://192.168.29.12:8000",
     "https://diracai.com",
+    *DIRACPULSE_WEB_ORIGINS,
+    *DIRACPULSE_LOCAL_WEB_ORIGINS,
 ]
 
 # Allowed methods
@@ -300,6 +438,7 @@ CORS_ALLOW_METHODS = [
 
 # Allowed headers
 CORS_ALLOW_HEADERS = [
+
     'accept',
     'accept-encoding',
     'authorization',

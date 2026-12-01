@@ -1,6 +1,6 @@
 from rest_framework import serializers
-from django.contrib.auth import get_user_model, authenticate
-from account.employee_models import EmployeeProfile, OTPVerification,DailyReport,EmployeeTicket
+from django.contrib.auth import get_user_model
+from account.employee_models import EmployeeProfile, DailyReport, EmployeeTicket
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.core.files.uploadedfile import UploadedFile
 from django.apps import apps
@@ -74,6 +74,7 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField()
     email = serializers.CharField(source='user.email', read_only=True)
     designation = serializers.CharField(required=False, allow_blank=True)
+    department = serializers.CharField(required=False, allow_blank=True)
     profile_pic = serializers.SerializerMethodField()
     private_project = serializers.SerializerMethodField()
     private_project_title = serializers.SerializerMethodField()
@@ -84,7 +85,7 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = EmployeeProfile
         fields = [
-            'id', 'user_id', 'username', 'employee_id', 'phone', 'designation', 'qualification', 'employment_type', 'location',
+            'id', 'user_id', 'username', 'employee_id', 'phone', 'designation', 'department', 'qualification', 'employment_type', 'location',
             'profile_pic',
             'status', 'is_active', 'has_password', 'private_project', 'private_project_title', 'documents',
             'user_email', 'user_name', 'name', 'email', 'created_at', 'updated_at'
@@ -236,154 +237,6 @@ class EmployeeLoginSerializer(serializers.Serializer):
         attrs['user'] = user
         attrs['employee'] = employee_profile
 
-        return attrs
-
-
-class OTPSendSerializer(serializers.Serializer):
-    """
-    Serializer to request OTP for employee.
-
-    Accepts:
-    - Email
-    - Phone
-    - Username
-    - Employee ID
-    """
-    login_id = serializers.CharField()
-    password = serializers.CharField(write_only=True)
-
-    class Meta:
-        fields = ['login_id', 'password']
-
-    def validate(self, attrs):
-        login_id = (attrs.get('login_id') or '').strip()
-        password = attrs.get('password')
-
-        if not login_id:
-            raise serializers.ValidationError(
-                'Email, phone, username, or employee ID is required.',
-                code='not_found'
-            )
-
-        user = None
-
-        # 1. Email
-        user = User.objects.filter(
-            email__iexact=login_id
-        ).first()
-
-        # 2. Username
-        if user is None:
-            user = User.objects.filter(
-                username__iexact=login_id
-            ).first()
-
-        # 3. Phone
-        if user is None:
-            employee = EmployeeProfile.objects.filter(
-                phone__iexact=login_id
-            ).select_related('user').first()
-
-            if employee:
-                user = employee.user
-
-        # 4. Employee ID
-        if user is None:
-            employee = EmployeeProfile.objects.filter(
-                employee_id__iexact=login_id
-            ).select_related('user').first()
-
-            if employee:
-                user = employee.user
-
-        # No user found
-        if user is None:
-            raise serializers.ValidationError(
-                'Unable to find user with provided credentials.',
-                code='not_found'
-            )
-
-        # Verify password
-        if not user.check_password(password):
-            raise serializers.ValidationError(
-                'Invalid password.',
-                code='invalid_password'
-            )
-
-        # Employee profile
-        employee_profile = getattr(user, 'employee_profile', None)
-
-        if employee_profile is None:
-            raise serializers.ValidationError(
-                'This user is not an employee.',
-                code='not_employee'
-            )
-
-        # Active status
-        if employee_profile.status != 'active':
-            raise serializers.ValidationError(
-                'This employee account is inactive.',
-                code='inactive'
-            )
-
-        attrs['user'] = user
-        attrs['employee'] = employee_profile
-
-        return attrs
-
-class OTPVerifySerializer(serializers.Serializer):
-    """
-    Serializer to verify OTP and return tokens
-    """
-    employee_id = serializers.CharField()
-    otp_code = serializers.CharField(max_length=6, min_length=6)
-
-    def validate(self, attrs):
-        """Validate OTP"""
-        employee_id = attrs.get('employee_id')
-        otp_code = attrs.get('otp_code')
-
-        try:
-            employee = EmployeeProfile.objects.get(employee_id=employee_id)
-        except EmployeeProfile.DoesNotExist:
-            msg = 'Employee not found.'
-            raise serializers.ValidationError(msg, code='not_found')
-
-        if employee.status != 'active':
-            msg = 'Pending admin approval.'
-            raise serializers.ValidationError(msg, code='inactive')
-
-        # Get the latest OTP verification for this employee
-        try:
-            otp_record = OTPVerification.objects.filter(
-                employee=employee,
-                is_verified=False
-            ).latest('created_at')
-        except OTPVerification.DoesNotExist:
-            msg = 'No OTP found. Please request a new one.'
-            raise serializers.ValidationError(msg, code='otp_not_found')
-
-        # Check if OTP is expired
-        if otp_record.is_expired():
-            msg = 'OTP has expired. Please request a new one.'
-            raise serializers.ValidationError(msg, code='otp_expired')
-
-        # Check if OTP is correct
-        if otp_record.otp_code != otp_code:
-            otp_record.attempts += 1
-            otp_record.save()
-            
-            remaining_attempts = otp_record.max_attempts - otp_record.attempts
-            msg = f'Invalid OTP. {remaining_attempts} attempts remaining.'
-            raise serializers.ValidationError(msg, code='invalid_otp')
-
-        # Check if max attempts reached
-        if otp_record.attempts >= otp_record.max_attempts:
-            msg = 'Maximum OTP attempts exceeded.'
-            raise serializers.ValidationError(msg, code='max_attempts_exceeded')
-
-        attrs['employee'] = employee
-        attrs['otp_record'] = otp_record
         return attrs
 
 
@@ -623,10 +476,13 @@ class PublicEmployeeListSerializer(serializers.ModelSerializer):
 class EmployeeAdminSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField()
     email = serializers.EmailField(source='user.email', required=False)
+    joining_date = serializers.DateTimeField(source='user.date_joined', read_only=True)
+    account_is_active = serializers.BooleanField(source='user.is_active', read_only=True)
     login_id = serializers.SerializerMethodField()
     status = serializers.CharField(required=False)
     employee_id = serializers.CharField(required=False, allow_blank=True)
     designation = serializers.CharField(required=False, allow_blank=True)
+    department = serializers.CharField(required=False, allow_blank=True)
     private_project = serializers.PrimaryKeyRelatedField(
         queryset=apps.get_model("account", "Project").objects.all(),
         required=False,
@@ -651,8 +507,11 @@ class EmployeeAdminSerializer(serializers.ModelSerializer):
             'login_id',
             'name',
             'email',
+            'joining_date',
+            'account_is_active',
             'phone',
             'designation',
+            'department',
             'profile_pic',
             'profile_image',
             'location',
@@ -926,10 +785,13 @@ class EmployeeAdminSerializer(serializers.ModelSerializer):
 class EmployeeAdminListSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField()
     email = serializers.EmailField(source='user.email', required=False)
+    joining_date = serializers.DateTimeField(source='user.date_joined', read_only=True)
+    account_is_active = serializers.BooleanField(source='user.is_active', read_only=True)
     login_id = serializers.SerializerMethodField()
     status = serializers.CharField(required=False)
     employee_id = serializers.CharField(read_only=True)
     designation = serializers.CharField(required=False, allow_blank=True)
+    department = serializers.CharField(required=False, allow_blank=True)
     private_project = serializers.SerializerMethodField()
     private_project_title = serializers.SerializerMethodField()
     is_active = serializers.SerializerMethodField()
@@ -943,8 +805,11 @@ class EmployeeAdminListSerializer(serializers.ModelSerializer):
             'login_id',
             'name',
             'email',
+            'joining_date',
+            'account_is_active',
             'phone',
             'designation',
+            'department',
             'profile_pic',
             'location',
             'employment_type',

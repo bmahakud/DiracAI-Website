@@ -1,29 +1,22 @@
+from collections.abc import Mapping
+from urllib.parse import urlsplit
+
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny
-from django.utils import timezone
-from datetime import timedelta
-import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
-import os
-import http.client
-import json
-from urllib.parse import urlencode
+from rest_framework.exceptions import PermissionDenied
+from rest_framework_simplejwt.tokens import RefreshToken, TokenError
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.views import TokenRefreshView
 from django.conf import settings
 
-from account.employee_models import EmployeeProfile, OTPVerification
+from account.diracpulse_sessions import revoke_session, rotate_session
 from account.employee_serializers import (
     EmployeeLoginSerializer,
-    OTPSendSerializer,
-    OTPVerifySerializer,
     EmployeeRegisterSerializer,
     EmployeeTokenSerializer,
 )
-from django.contrib.auth import get_user_model
-
-User = get_user_model()
 
 class DebugForce200Mixin:
     def finalize_response(self, request, response, *args, **kwargs):
@@ -44,259 +37,86 @@ class DebugForce200Mixin:
         return response
 
 
-def send_otp_via_email(email, otp_code, employee_name):
-    """
-    Send OTP to employee's email
-    """
-    try:
-        # Email configuration
-        sender_email = os.getenv('EMAIL_HOST_USER', 'your-email@gmail.com')
-        sender_password = os.getenv('EMAIL_HOST_PASSWORD', 'your-password')
-        
-        # Create message
-        subject = f"DiracAI Login OTP - {otp_code}"
-        body = f"""
-        Hello {employee_name},
-        
-        Your One-Time Password (OTP) for DiracAI login is:
-        
-        {otp_code}
-        
-        This OTP is valid for 10 minutes.
-        
-        If you didn't request this OTP, please ignore this email.
-        
-        Best regards,
-        DiracAI Team
-        """
-        
-        message = MIMEMultipart()
-        message["From"] = sender_email
-        message["To"] = email
-        message["Subject"] = subject
-        message.attach(MIMEText(body, "plain"))
-        
-        # Send email
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
-            server.login(sender_email, sender_password)
-            server.send_message(message)
-        
-        return True
-    except Exception as e:
-        print(f"Error sending OTP email: {str(e)}")
-        return False
+_DIRACPULSE_COOKIE = 'diracpulse_refresh'
+_DIRACPULSE_COOKIE_PATH = '/api/employee/session/'
 
 
-def send_otp_via_sms(phone, otp_code):
-    """
-    Send OTP to employee's phone via SMS
-    """
-    try:
-        digits = "".join(ch for ch in str(phone) if ch.isdigit())
-        if len(digits) >= 10:
-            digits = digits[-10:]
-
-        fast2sms_auth = os.getenv("FAST2SMS_AUTHORIZATION", "").strip()
-        if fast2sms_auth:
-            conn = http.client.HTTPSConnection("www.fast2sms.com")
-            payload = urlencode(
-                {
-                    "variables_values": str(otp_code),
-                    "route": "otp",
-                    "numbers": digits,
-                }
-            )
-            headers = {
-                "authorization": fast2sms_auth,
-                "Content-Type": "application/x-www-form-urlencoded",
-                "Cache-Control": "no-cache",
-            }
-            conn.request("POST", "/dev/bulkV2", payload, headers)
-            res = conn.getresponse()
-            data = res.read()
-            try:
-                parsed = json.loads(data.decode("utf-8"))
-                ok = bool(parsed.get("return") is True) or bool(parsed.get("status_code") == 200)
-            except Exception:
-                ok = res.status == 200
-            return ok
-
-        msg91_authkey = os.getenv("MSG91_AUTHKEY", "").strip()
-        msg91_template_id = os.getenv("MSG91_TEMPLATE_ID", "").strip()
-        if msg91_authkey and msg91_template_id:
-            conn = http.client.HTTPSConnection("control.msg91.com")
-            path = (
-                f"/api/v5/otp?template_id={msg91_template_id}"
-                f"&mobile=91{digits}&authkey={msg91_authkey}&otp={otp_code}&invisible="
-            )
-            conn.request("POST", path, "{}", {"Content-Type": "application/JSON"})
-            res = conn.getresponse()
-            _ = res.read()
-            return res.status == 200
-
-        print("SMS provider not configured. Set FAST2SMS_AUTHORIZATION or MSG91_AUTHKEY+MSG91_TEMPLATE_ID.")
-        return False
-    except Exception as e:
-        print(f"Error sending OTP SMS: {str(e)}")
-        return False
+def _check_diracpulse_origin(request):
+    origin = request.headers.get('Origin')
+    own_origin = request.build_absolute_uri('/').rstrip('/')
+    development_origins = (
+        tuple(allowed for allowed in settings.DIRACPULSE_LOCAL_WEB_ORIGINS
+              if urlsplit(allowed).hostname == urlsplit(own_origin).hostname)
+        if settings.DEBUG else ()
+    )
+    if origin not in {own_origin, *settings.DIRACPULSE_WEB_ORIGINS, *development_origins}:
+        raise PermissionDenied({'detail': 'Unrecognized web app origin.', 'code': 'web_origin_denied'})
+    if not request.is_secure() and origin not in development_origins:
+        raise PermissionDenied({'detail': 'HTTPS is required.', 'code': 'https_required'})
 
 
-def _attach_fallback_otp(response_data, otp_code, email_sent, sms_sent):
-    # If no delivery channel worked, expose the OTP so production logins can still proceed.
-    if not email_sent and not sms_sent:
-        response_data["otp_code"] = otp_code
-    elif settings.DEBUG:
-        response_data["otp_code"] = otp_code
-    return response_data
+def _diracpulse_response(request, tokens, web=False):
+    payload = {field: tokens[field] for field in ('access', 'access_expires_in', 'session_id')}
+    if not web:
+        payload.update(refresh=tokens['refresh'], rotation_key=tokens['rotation_key'])
+    response = Response(payload, headers={'Cache-Control': 'no-store'})
+    if web:
+        response.set_cookie(
+            _DIRACPULSE_COOKIE, f"{tokens['refresh']}:{tokens['rotation_key']}",
+            httponly=True, secure=request.is_secure(), samesite='Lax',
+            path=_DIRACPULSE_COOKIE_PATH, max_age=tokens['refresh_max_age'],
+        )
+    return response
 
 
-class EmployeeLoginRequestView(APIView):
-    """
-    Step 1: Employee enters email/phone and password
-    Returns: Phone number masked (for security) and employee details
-    Triggers: OTP sending to registered phone/email
-    """
+class DiracPulseAwareRefreshSerializer(TokenRefreshSerializer):
+    def validate(self, attrs):
+        if RefreshToken(attrs['refresh']).get('diracpulse'):
+            raise TokenError('Use the DiracPulse refresh endpoint.')
+        return super().validate(attrs)
+
+
+class DiracPulseAwareRefreshView(TokenRefreshView):
+    serializer_class = DiracPulseAwareRefreshSerializer
+
+
+class EmployeeSessionView(APIView):
+    authentication_classes = []
     permission_classes = [AllowAny]
+    web = False
+    logout = False
 
     def post(self, request):
-        serializer = OTPSendSerializer(data=request.data)
-        
-        if not serializer.is_valid():
-            for field_errors in serializer.errors.values():
-                for err in (field_errors if isinstance(field_errors, list) else [field_errors]):
-                    code = getattr(err, "code", None)
-                    if code == "inactive":
-                        return Response(
-                            {"detail": "Pending admin approval"},
-                            status=status.HTTP_403_FORBIDDEN,
-                        )
-            return Response(
-                serializer.errors,
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        user = serializer.validated_data['user']
-        employee = user.employee_profile
-
-        # Delete any old unverified OTPs
-        OTPVerification.objects.filter(
-            employee=employee,
-            is_verified=False
-        ).delete()
-
-        # Generate new OTP
-        otp = OTPVerification.objects.create(
-            employee=employee,
-            otp_code=OTPVerification().generate_otp(),
-            expires_at=timezone.now() + timedelta(minutes=10)
-        )
-
-        # Send OTP via email
-        first = getattr(user, 'firstname', '') or ''
-        last = getattr(user, 'lastname', '') or ''
-        full_name = f"{first} {last}".strip() or getattr(user, 'username', '')
-        email_sent = send_otp_via_email(
-            user.email,
-            otp.otp_code,
-            full_name
-        )
-
-        # Also try to send via SMS
-        sms_sent = send_otp_via_sms(employee.phone, otp.otp_code)
-
-        # Mask phone number for security
-        masked_phone = employee.phone[:2] + '*' * (len(employee.phone) - 4) + employee.phone[-2:]
-
-        response_data = {
-            'success': True,
-            'message': 'OTP sent successfully',
-            'employee_id': employee.employee_id,
-            'employee_name': full_name,
-            'phone': masked_phone,
-            'email': user.email,
-            'email_sent': email_sent,
-            'sms_sent': sms_sent,
-            'otp_expires_in_minutes': 10,
-        }
-        response_data = _attach_fallback_otp(response_data, otp.otp_code, email_sent, sms_sent)
-
-        return Response(response_data, status=status.HTTP_200_OK)
-
-
-class EmployeeOTPVerifyView(APIView):
-    """
-    Step 2: Employee enters OTP
-    Returns: JWT tokens for authenticated user
-    """
-    permission_classes = [AllowAny]
-
-    def post(self, request):
-        serializer = OTPVerifySerializer(data=request.data)
-
-        if not serializer.is_valid():
-            for field_errors in serializer.errors.values():
-                for err in (field_errors if isinstance(field_errors, list) else [field_errors]):
-                    code = getattr(err, "code", None)
-                    if code == "inactive":
-                        return Response(
-                            {"detail": "Pending admin approval"},
-                            status=status.HTTP_403_FORBIDDEN,
-                        )
-            return Response(
-                serializer.errors,
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        employee = serializer.validated_data['employee']
-        otp_record = serializer.validated_data['otp_record']
-
-        # Mark OTP as verified
-        otp_record.is_verified = True
-        otp_record.save()
-
-        # Generate tokens
-        user = employee.user
-        token_serializer = EmployeeTokenSerializer({'user': user})
-
-        response_data = {
-            'success': True,
-            'message': 'OTP verified successfully',
-            'access': None,
-            'refresh': None,
-            'employee': None,
-        }
-
-        response_data.update(token_serializer.data)
-        response = Response(response_data, status=status.HTTP_200_OK)
-        if response_data.get("access"):
-            response.set_cookie(
-                "access_token",
-                response_data.get("access"),
-                httponly=True,
-                samesite="Lax",
-                secure=request.is_secure(),
-                path="/",
-            )
-        if response_data.get("refresh"):
-            response.set_cookie(
-                "refresh_token",
-                response_data.get("refresh"),
-                httponly=True,
-                samesite="Lax",
-                secure=request.is_secure(),
-                path="/",
-            )
+        if self.web:
+            _check_diracpulse_origin(request)
+            refresh, _, key = request.COOKIES.get(_DIRACPULSE_COOKIE, '').partition(':')
+        else:
+            refresh = request.data.get('refresh') if isinstance(request.data, Mapping) else None
+            key = request.data.get('rotation_key') if isinstance(request.data, Mapping) else None
+        headers = {'Cache-Control': 'no-store'}
+        try:
+            if not isinstance(refresh, str) or not isinstance(key, str) or not refresh or len(key) != 64:
+                raise TokenError('Invalid DiracPulse session.')
+            if not self.logout:
+                return _diracpulse_response(request, rotate_session(refresh, key), self.web)
+            revoke_session(refresh, key)
+        except TokenError:
+            if not self.logout:
+                return Response({'code': 'session_invalid', 'detail': 'Sign in again.'}, status=401, headers=headers)
+        response = Response(status=204, headers=headers)
+        if self.web:
+            response.delete_cookie(_DIRACPULSE_COOKIE, path=_DIRACPULSE_COOKIE_PATH, samesite='Lax')
         return response
 
 
 class EmployeeLoginView(APIView):
-    """
-    DEPRECATED: Old login endpoint (kept for backward compatibility)
-    Use EmployeeLoginRequestView + EmployeeOTPVerifyView instead
-    """
+    """Employee website password login."""
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
+        if request.query_params.get('client') in ('diracpulse-web', 'diracpulse-native'):
+            return Response({'code': 'mobile_sign_in_unavailable'}, status=403, headers={'Cache-Control': 'no-store'})
         serializer = EmployeeLoginSerializer(data=request.data)
 
         if not serializer.is_valid():
@@ -322,41 +142,43 @@ class EmployeeLoginView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        user = serializer.validated_data['user']
-        employee = user.employee_profile
+        return _employee_password_response(request, serializer.validated_data['user'])
 
-        # Generate tokens
-        token_serializer = EmployeeTokenSerializer({'user': user})
 
-        response_data = {
-            'success': True,
-            'message': 'Login successful',
-            'access': None,
-            'refresh': None,
-            'employee': None,
-        }
+def _employee_password_response(request, user, *, message='Login successful'):
+    # Generate tokens
+    token_serializer = EmployeeTokenSerializer({'user': user})
 
-        response_data.update(token_serializer.data)
-        response = Response(response_data, status=status.HTTP_200_OK)
-        if response_data.get("access"):
-            response.set_cookie(
-                "access_token",
-                response_data.get("access"),
-                httponly=True,
-                samesite="Lax",
-                secure=request.is_secure(),
-                path="/",
-            )
-        if response_data.get("refresh"):
-            response.set_cookie(
-                "refresh_token",
-                response_data.get("refresh"),
-                httponly=True,
-                samesite="Lax",
-                secure=request.is_secure(),
-                path="/",
-            )
-        return response
+    response_data = {
+        'success': True,
+        'message': message,
+        'access': None,
+        'refresh': None,
+        'employee': None,
+    }
+
+    response_data.update(token_serializer.data)
+    response = Response(response_data, status=status.HTTP_200_OK, headers={'Cache-Control': 'no-store'})
+    if response_data.get("access"):
+        response.set_cookie(
+            "access_token",
+            response_data.get("access"),
+            httponly=True,
+            samesite="Lax",
+            secure=request.is_secure(),
+            path="/",
+        )
+    if response_data.get("refresh"):
+        response.set_cookie(
+            "refresh_token",
+            response_data.get("refresh"),
+            httponly=True,
+            samesite="Lax",
+            secure=request.is_secure(),
+            path="/",
+        )
+    return response
+
 
 
 class EmployeeRegisterView(DebugForce200Mixin, APIView):
@@ -385,71 +207,3 @@ class EmployeeRegisterView(DebugForce200Mixin, APIView):
         }
 
         return Response(response_data, status=status.HTTP_201_CREATED)
-
-
-class EmployeeResendOTPView(DebugForce200Mixin, APIView):
-    """
-    Resend OTP if the customer lost or didn't receive the original OTP
-    """
-    permission_classes = [AllowAny]
-
-    def post(self, request):
-        """
-        Request body should contain:
-        {
-            "employee_id": "DI10001"
-        }
-        """
-        employee_id = request.data.get('employee_id')
-
-        if not employee_id:
-            return Response(
-                {'error': 'employee_id is required'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        try:
-            employee = EmployeeProfile.objects.get(employee_id=employee_id)
-        except EmployeeProfile.DoesNotExist:
-            return Response(
-                {'error': 'Employee not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
-
-        if employee.status != 'active':
-            return Response(
-                {"detail": "Pending admin approval"},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        # Delete old OTP
-        OTPVerification.objects.filter(
-            employee=employee,
-            is_verified=False
-        ).delete()
-
-        # Generate new OTP
-        otp = OTPVerification.objects.create(
-            employee=employee,
-            otp_code=OTPVerification().generate_otp(),
-            expires_at=timezone.now() + timedelta(minutes=10)
-        )
-
-        # Send OTP
-        user = employee.user
-        first = getattr(user, 'firstname', '') or ''
-        last = getattr(user, 'lastname', '') or ''
-        full_name = f"{first} {last}".strip() or getattr(user, 'username', '')
-        email_sent = send_otp_via_email(user.email, otp.otp_code, full_name)
-        sms_sent = send_otp_via_sms(employee.phone, otp.otp_code)
-
-        response_data = {
-            'success': True,
-            'message': 'OTP resent successfully',
-            'email_sent': email_sent,
-            'sms_sent': sms_sent,
-            'otp_expires_in_minutes': 10,
-        }
-        response_data = _attach_fallback_otp(response_data, otp.otp_code, email_sent, sms_sent)
-
-        return Response(response_data, status=status.HTTP_200_OK)

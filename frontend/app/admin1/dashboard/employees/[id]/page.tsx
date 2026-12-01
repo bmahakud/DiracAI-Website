@@ -14,6 +14,7 @@ import {
 import { API_URL } from "@/lib/config";
 import useAuth from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import AttendancePanel from "@/components/employee/AttendancePanel";
 
 import {
   EmployeeDetailsModal,
@@ -966,6 +967,10 @@ function EmployeeDetailsContent() {
             onResetPassword={resetEmployeePassword}
           />
 
+        </div>
+
+        <div className="mt-6">
+          <AttendancePanel fetcher={auth.authFetch} adminEmployeeId={employeeId} />
         </div>
 
         {/* Bottom Navigation */}

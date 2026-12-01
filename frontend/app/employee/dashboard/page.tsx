@@ -51,6 +51,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import ChangePasswordCard from "@/components/employee/ChangePasswordCard";
+import AttendancePanel from "@/components/employee/AttendancePanel";
+import AttendanceHistory from "@/components/employee/AttendanceHistory";
 
 // ----------------------------------------------------------------------
 // Types – keep all original types + new private project types
@@ -489,12 +492,13 @@ let cachedDashboard: {
 } | null = null;
 
 export default function EmployeeDashboard() {
-  const { user, loading: authLoading, logout, isLoggingOut } = useAuth("employee") as any;
+  const { user, loading: authLoading, logout, isLoggingOut, authFetch } = useAuth("employee") as any;
   const router = useRouter();
 
   const [employee, setEmployee] = useState<Employee | null>(() => cachedDashboard?.employee ?? null);
   const [loading, setLoading] = useState(() => !cachedDashboard);
   const [activeTab, setActiveTab] = useState("profile");
+  const [attendanceRevision, setAttendanceRevision] = useState(0);
   const lastTabRef = useRef("profile");
 
   useEffect(() => {
@@ -2445,7 +2449,7 @@ const fetchEmployeeProjects = useCallback(async () => {
         {/* Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <div className="w-full overflow-x-auto">
-            <TabsList className="grid w-full min-w-[340px] grid-cols-4 bg-gray-100 p-1 rounded-lg">
+            <TabsList className="grid w-full min-w-[360px] grid-cols-4 bg-gray-100 p-1 rounded-lg">
               <TabsTrigger value="profile">Profile</TabsTrigger>
               {/* <TabsTrigger value="leaves">Leaves</TabsTrigger> */}
               {/* <TabsTrigger value="overtime">Overtime</TabsTrigger> */}
@@ -2480,7 +2484,8 @@ const fetchEmployeeProjects = useCallback(async () => {
 
           {/* Profile Tab */}
           <TabsContent value="profile" className="space-y-6">
-            <Card>
+            <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <Card className="h-full rounded-2xl border-slate-200 shadow-sm">
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <CardTitle>Employee Profile</CardTitle>
                 {!editMode ? (
@@ -2538,6 +2543,18 @@ const fetchEmployeeProjects = useCallback(async () => {
                       editable: false,
                     },
                     {
+                      label: "Department",
+                      key: "department",
+                      editable: false,
+                      value: (employee as any).department || (employee as any).department_name,
+                    },
+                    {
+                      label: "Joining Date",
+                      key: "joining_date",
+                      editable: false,
+                      value: (employee as any).joining_date || (employee as any).date_of_joining || (employee as any).join_date || (employee as any).hire_date,
+                    },
+                    {
                       label: "Location",
                       key: "location",
                       editable: editMode,
@@ -2583,6 +2600,10 @@ const fetchEmployeeProjects = useCallback(async () => {
                 </div>
               </CardContent>
             </Card>
+            <AttendancePanel fetcher={authFetch} onRecorded={() => setAttendanceRevision(current => current + 1)} />
+            </div>
+            <AttendanceHistory fetcher={authFetch} attendanceRevision={attendanceRevision} />
+            <ChangePasswordCard />
           </TabsContent>
 
           {/* Leaves Tab - hidden for now */}
@@ -4774,6 +4795,7 @@ const fetchEmployeeProjects = useCallback(async () => {
           </TabsContent>
 
           {/* Summary Tab - hidden for now */}
+
           {false && (<TabsContent value="summary">
             <div className="grid md:grid-cols-2 gap-6">
               <Card>
