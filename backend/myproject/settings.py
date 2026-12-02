@@ -13,7 +13,7 @@ load_dotenv(BASE_DIR / ".env", override=False)
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-uczo%0a!buj4$0n(6@3tyd#3!5@vkwcwc*0rlw6(urb0j4f@aj'
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() in ('true', '1')
@@ -321,7 +321,7 @@ ALWAYS_UPLOAD_FILES_TO_AWS=True
 
 if ALWAYS_UPLOAD_FILES_TO_AWS:    
    AWS_ACCESS_KEY_ID='UCW66UXZOVY3QVYQLSEK'
-   AWS_SECRET_ACCESS_KEY = 'TJi4SulSCtEU5RlHWsKkOpFoL0Qo/qVf5JB6Dcg8rWk'
+   AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY", "")
    AWS_STORAGE_BUCKET_NAME='edrspace'
    AWS_S3_ENDPOINT_URL='https://sgp1.digitaloceanspaces.com'
    AWS_QUERYSTRING_AUTH = False
@@ -342,8 +342,8 @@ if 'test' in sys.argv:
 
 
 #twillio credentials to send SMS to phone
-ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
-AUTH_TOKEN = "ea5bc54822e20cd39c6bb2e23c639267"
+ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "")
+AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
 
 
 
@@ -405,7 +405,7 @@ EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_PORT = '587'
 EMAIL_HOST_USER = 'dicelpip@gmail.com'
-EMAIL_HOST_PASSWORD = 'mihnrnehsdftdopa'
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 DEFAULT_FROM_EMAIL = 'dicelpip@gmail.com'
 CONTACT_EMAIL = 'contact@diracai.com'
 EMAIL_USE_TLS = True
