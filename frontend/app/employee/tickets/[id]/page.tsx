@@ -11,6 +11,7 @@ import React, {
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import useAuth from "@/hooks/useAuth";
 import { getEmployeeAccessToken } from "@/lib/auth-tokens";
 
@@ -218,19 +219,8 @@ const ticketStatusLabel = (status: TicketStatus) => {
   }
 };
 
-const resolveAttachmentUrl = (rawUrl?: string | null): string => {
-  if (!rawUrl) return "";
-  const cleaned = String(rawUrl).trim();
-  if (
-    cleaned.startsWith("http://") ||
-    cleaned.startsWith("https://") ||
-    cleaned.startsWith("blob:") ||
-    cleaned.startsWith("data:")
-  ) {
-    return cleaned;
-  }
-  return `${API_URL}${cleaned.startsWith("/") ? "" : "/"}${cleaned}`;
-};
+const resolveAttachmentUrl = (rawUrl?: string | null): string =>
+  resolveMediaUrl(rawUrl, "");
 
 const ticketPriorityClass = (priority: TicketPriority) => {
   switch (priority) {

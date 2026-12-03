@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import useAuth from "@/hooks/useAuth";
@@ -239,8 +240,11 @@ export default function DocumentDetailPage() {
     );
   }
 
+  const documentFileUrl = resolveMediaUrl(document.file, "");
+
   const isFileVisible = (file: string) => {
-    const extension = file?.split(".")?.pop()?.toLowerCase() || "";
+    const cleanPath = (file || "").split(/[?#]/)[0];
+    const extension = cleanPath.split(".").pop()?.toLowerCase() || "";
     return ["pdf", "jpg", "jpeg", "png", "gif"].includes(extension);
   };
 
@@ -407,15 +411,17 @@ export default function DocumentDetailPage() {
                     {formatFileSize(document.file_size)}
                   </p>
                 </div>
-                <a
-                  href={document.file}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors"
-                >
-                  <Download className="w-4 h-4" />
-                  Download
-                </a>
+                {documentFileUrl && (
+                  <a
+                    href={documentFileUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors"
+                  >
+                    <Download className="w-4 h-4" />
+                    Download
+                  </a>
+                )}
               </div>
 
               <div className="text-xs text-gray-500">
@@ -427,7 +433,7 @@ export default function DocumentDetailPage() {
         </Card>
 
         {/* File Preview */}
-        {isFileVisible(document.file) && (
+        {documentFileUrl && isFileVisible(documentFileUrl) && (
           <Card className="mb-6">
             <CardHeader className="flex flex-row items-center justify-between space-y-0">
               <CardTitle>File Preview</CardTitle>
@@ -451,15 +457,15 @@ export default function DocumentDetailPage() {
             </CardHeader>
             {previewMode && (
               <CardContent>
-                {document.file.endsWith(".pdf") ? (
+                {documentFileUrl.split(/[?#]/)[0].toLowerCase().endsWith(".pdf") ? (
                   <iframe
-                    src={document.file}
+                    src={documentFileUrl}
                     className="w-full h-96 rounded-lg border"
                     title="Document preview"
                   />
                 ) : (
                   <img
-                    src={document.file}
+                    src={documentFileUrl}
                     alt="Document preview"
                     className="max-w-full h-auto rounded-lg border"
                   />

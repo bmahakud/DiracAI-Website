@@ -11,6 +11,7 @@ import React, {
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import useAuth from "@/hooks/useAuth";
 
 import {
@@ -2588,9 +2589,10 @@ function TicketDetailPageContent() {
                                       attachment,
                                       attachmentIndex
                                     ) => {
-                                      const fileUrl =
-                                        attachment.file_url ||
-                                        "";
+                                      const fileUrl = resolveMediaUrl(
+                                        attachment.file_url,
+                                        ""
+                                      );
 
                                       const fileName =
                                         attachment.file_name ||

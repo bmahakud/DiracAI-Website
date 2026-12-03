@@ -13,6 +13,7 @@ import {
   fetchHeroVideos, uploadHeroVideo, updateHeroVideo, deleteHeroVideo,
   type HeroVideoItem,
 } from "@/lib/site-config";
+import { resolveMediaUrl } from "@/lib/media";
 
 interface SiteModifierProps {
   open: boolean;
@@ -350,10 +351,10 @@ export default function SiteModifier({ open, onClose }: SiteModifierProps) {
 
                                   {/* Preview */}
                                   <div className="relative aspect-video bg-black group" onClick={() => setPreviewId(previewId === v.id ? null : v.id)}>
-                                    {v.media_type === "image" && v.image_url ? (
-                                      <img src={v.image_url} className="w-full h-full object-cover opacity-80" alt={v.title} />
-                                    ) : v.media_type === "video" && v.video_url ? (
-                                      <video src={v.video_url} className="w-full h-full object-cover opacity-80"
+                                    {v.media_type === "image" && resolveMediaUrl(v.image_url, "") ? (
+                                      <img src={resolveMediaUrl(v.image_url)} className="w-full h-full object-cover opacity-80" alt={v.title} />
+                                    ) : v.media_type === "video" && resolveMediaUrl(v.video_url, "") ? (
+                                      <video src={resolveMediaUrl(v.video_url)} className="w-full h-full object-cover opacity-80"
                                         muted loop autoPlay={previewId === v.id} playsInline />
                                     ) : (
                                       <div className="w-full h-full flex items-center justify-center">

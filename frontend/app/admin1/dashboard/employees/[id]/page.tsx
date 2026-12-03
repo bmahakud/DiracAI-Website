@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import useAuth from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import AttendancePanel from "@/components/employee/AttendancePanel";
@@ -547,11 +548,13 @@ function EmployeeDetailsContent() {
     employee?.employeeId ||
     "-";
 
-  const profilePic =
+  const profilePic = resolveMediaUrl(
     employee?.profile_pic ||
-    employee?.profile_picture ||
-    employee?.profile_image ||
-    null;
+      employee?.profile_picture ||
+      employee?.profile_image ||
+      null,
+    ""
+  );
 
   /* =====================================================
      EDIT MODE

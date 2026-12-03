@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { getAdminAccessToken } from "@/lib/auth-tokens";
 
 type Certificate = Record<string, any>;
@@ -69,10 +70,8 @@ const certificateEmployee = (certificate: Certificate) => {
   if (certificate.employee_id) return String(certificate.employee_id);
   return "—";
 };
-const mediaUrl = (value: unknown) => {
-  if (!value || typeof value !== "string") return "";
-  return value.startsWith("http") ? value : `${API_URL}${value.startsWith("/") ? "" : "/"}${value}`;
-};
+const mediaUrl = (value: unknown) =>
+  resolveMediaUrl(typeof value === "string" ? value : null, "");
 const dateText = (value: unknown) => value ? new Date(`${value}T00:00:00`).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "—";
 const tokenFor = (certificate: Certificate) => certificate.verification_token || certificate.verificationToken || certificate.token || "";
 const readableType = (value: unknown) => String(value || "Employee Certificate")

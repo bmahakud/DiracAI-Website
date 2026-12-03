@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { createFilePreviewUrl, resolveMediaPreview, resolveMediaUrl as resolveSharedMediaUrl } from "@/lib/media";
 import { useState, useRef, useEffect, useMemo, Suspense } from "react";
 import "react-easy-crop/react-easy-crop.css";
 import Cropper, { Area } from "react-easy-crop";
@@ -170,13 +171,8 @@ const cleanText = (value: unknown) => {
   return "";
 };
 
-const resolveMediaUrl = (value: unknown) => {
-  const v = cleanText(value);
-  if (!v) return "";
-  if (v.startsWith("http://") || v.startsWith("https://")) return v;
-  if (v.startsWith("/")) return `${API_URL}${v}`;
-  return `${API_URL}/${v}`;
-};
+const resolveMediaUrl = (value: unknown) =>
+  resolveSharedMediaUrl(cleanText(value), "");
 
 const withCacheBuster = (url: string, key: unknown) => {
   if (!url) return "";
@@ -718,13 +714,9 @@ const TeamModal = ({
         if (!member.image) {
           setImagePreview("");
         } else if (typeof member.image === "string") {
-          if (member.image.startsWith("http")) {
-            setImagePreview(member.image);
-          } else {
-            setImagePreview(`${API_URL}${member.image}`);
-          }
+          setImagePreview(resolveMediaUrl(member.image));
         } else {
-          setImagePreview(URL.createObjectURL(member.image));
+          setImagePreview(resolveMediaPreview(member.image, "").url);
         }
       } else {
         setLocalMember({
@@ -1648,13 +1640,9 @@ const ServiceModal = ({
                   <div className="mt-2">
                     <p className="text-xs text-muted-foreground mb-1">Current image (leave input empty to keep):</p>
                     <img
-                      src={
-                        typeof service.image === "string" && service.image
-                          ? service.image.startsWith("http")
-                            ? service.image
-                            : `${API_URL}${service.image}`
-                          : "/placeholder-service.png"
-                      }
+                      src={resolveSharedMediaUrl(
+                        typeof service.image === "string" ? service.image : null
+                      )}
                       alt="Service preview"
                       className="w-60 h-32 object-cover rounded-lg border border-border/50 mt-1"
                     />
@@ -1686,11 +1674,7 @@ const ServiceModal = ({
                 {typeof localService.pdf_booklet === "string" && localService.pdf_booklet && (
                   <div className="mt-2 flex items-center gap-2">
                     <a
-                      href={
-                        localService.pdf_booklet.startsWith("http")
-                          ? localService.pdf_booklet
-                          : `${API_URL}${localService.pdf_booklet}`
-                      }
+                      href={resolveSharedMediaUrl(localService.pdf_booklet, "#")}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-sm font-medium text-blue-600 hover:underline flex items-center"
@@ -1822,12 +1806,8 @@ const ServiceModal = ({
                   const imageValue = uc.image;
                   const previewSrc =
                     imageValue instanceof File
-                      ? URL.createObjectURL(imageValue)
-                      : typeof imageValue === "string" && imageValue
-                        ? imageValue.startsWith("http")
-                          ? imageValue
-                          : `${API_URL}${imageValue.startsWith("/") ? "" : "/"}${imageValue}`
-                        : "";
+                      ? createFilePreviewUrl(imageValue, "")
+                      : resolveMediaUrl(imageValue);
 
                   return (
                     <Card key={index} className="p-4 border border-gray-200">
@@ -6252,14 +6232,11 @@ function AdminDashboardContent() {
     const getPreviewUrl = (img: File | string | undefined | null) => {
       if (!img) return null;
       if (img instanceof File) {
-        return URL.createObjectURL(img);
+        return createFilePreviewUrl(img, "") || null;
       }
       if (typeof img === "string" && img.trim() !== "") {
         const clean = img.split("?")[0];
-        if (clean.startsWith("http") || clean.startsWith("blob:") || clean.startsWith("data:")) {
-          return clean;
-        }
-        return `${API_URL}${clean.startsWith("/") ? "" : "/"}${clean}`;
+        return resolveMediaUrl(clean) || null;
       }
       return null;
     };
@@ -8130,7 +8107,7 @@ function AdminDashboardContent() {
                             Current cover image:
                           </p>
                           <img
-                            src={`${API_URL}${localProduct.cover}`}
+                            src={resolveSharedMediaUrl(localProduct.cover)}
                             alt="Cover preview"
                             className="w-32 h-32 object-cover rounded-lg mt-1"
                           />
@@ -8169,7 +8146,7 @@ function AdminDashboardContent() {
                           >
                             <div className="aspect-square bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden">
                               <img
-                                src={`${API_URL}${image.image}`}
+                                src={resolveSharedMediaUrl(image.image)}
                                 alt={`Existing gallery ${index + 1}`}
                                 className="w-full h-full object-cover"
                               />
@@ -8473,12 +8450,13 @@ function AdminDashboardContent() {
                   <img
                     src={
                       localTestimonial.image instanceof File
-                        ? URL.createObjectURL(localTestimonial.image)
-                        : typeof localTestimonial.image === "string" && localTestimonial.image
-                          ? localTestimonial.image.startsWith("http")
-                            ? localTestimonial.image
-                            : `${API_URL}${localTestimonial.image}`
-                          : "/default-avatar.png"
+                        ? createFilePreviewUrl(localTestimonial.image, "/default-avatar.png")
+                        : resolveSharedMediaUrl(
+                            typeof localTestimonial.image === "string"
+                              ? localTestimonial.image
+                              : null,
+                            "/default-avatar.png"
+                          )
                     }
                     alt="Profile preview"
                     className="w-full h-full rounded-full object-cover border-4 border-white shadow-lg"
@@ -9197,13 +9175,10 @@ function AdminDashboardContent() {
                               <td className="p-2 md:p-3">
                                 <div className="relative w-10 h-10">
                                   <Image
-                                    src={
-                                      typeof member.image === "string" && member.image
-                                        ? member.image.startsWith("http")
-                                          ? member.image
-                                          : `${API_URL}${member.image}`
-                                        : "/default-avatar.png"
-                                    }
+                                    src={resolveSharedMediaUrl(
+                                      typeof member.image === "string" ? member.image : null,
+                                      "/default-avatar.png"
+                                    )}
                                     alt={member.name}
                                     fill
                                     className="rounded-full object-cover"
@@ -9287,13 +9262,10 @@ function AdminDashboardContent() {
                               <div className="flex items-start gap-3">
                                 <div className="relative w-12 h-12 flex-shrink-0">
                                   <Image
-                                    src={
-                                      typeof member.image === "string" && member.image
-                                        ? member.image.startsWith("http")
-                                          ? member.image
-                                          : `${API_URL}${member.image}`
-                                        : "/default-avatar.png"
-                                    }
+                                    src={resolveSharedMediaUrl(
+                                      typeof member.image === "string" ? member.image : null,
+                                      "/default-avatar.png"
+                                    )}
                                     alt={member.name}
                                     fill
                                     className="rounded-full object-cover"
@@ -10929,13 +10901,9 @@ function AdminDashboardContent() {
                         {/* Service Header with Image */}
                         <div className="relative h-48 overflow-hidden rounded-t-lg">
                           <img
-                            src={
-                              typeof service.image === "string" && service.image
-                                ? service.image.startsWith("http")
-                                  ? service.image
-                                  : `${API_URL}${service.image}`
-                                : "/placeholder-service.png"
-                            }
+                            src={resolveSharedMediaUrl(
+                              typeof service.image === "string" ? service.image : null
+                            )}
                             alt={service.title}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
@@ -11124,13 +11092,9 @@ function AdminDashboardContent() {
                         {/* Service Header with Image */}
                         <div className="relative h-48 overflow-hidden rounded-t-lg">
                           <img
-                            src={
-                              typeof service.image === "string" && service.image
-                                ? service.image.startsWith("http")
-                                  ? service.image
-                                  : `${API_URL}${service.image}`
-                                : "/placeholder-service.png"
-                            }
+                            src={resolveSharedMediaUrl(
+                              typeof service.image === "string" ? service.image : null
+                            )}
                             alt={service.title}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
@@ -11343,13 +11307,7 @@ function AdminDashboardContent() {
                         {/* Project Header with Image */}
                         <div className="relative h-48 overflow-hidden rounded-t-lg">
                           <Image
-                            src={
-                              (project.image || project.banner_image)?.startsWith("http")
-                                ? (project.image || project.banner_image)!
-                                : (project.image || project.banner_image)
-                                  ? `${API_URL}${(project.image || project.banner_image)!.startsWith("/") ? "" : "/"}${(project.image || project.banner_image)}`
-                                  : "/placeholder-project.png"
-                            }
+                            src={resolveSharedMediaUrl(project.image || project.banner_image)}
                             alt={project.title}
                             fill
                             className="object-cover group-hover:scale-105 transition-transform duration-300"
@@ -11647,13 +11605,9 @@ function AdminDashboardContent() {
                         {/* Service Header with Image */}
                         <div className="relative h-48 overflow-hidden rounded-t-lg">
                           <img
-                            src={
-                              typeof service.image === "string" && service.image
-                                ? service.image.startsWith("http")
-                                  ? service.image
-                                  : `${API_URL}${service.image}`
-                                : "/placeholder-service.png"
-                            }
+                            src={resolveSharedMediaUrl(
+                              typeof service.image === "string" ? service.image : null
+                            )}
                             alt={service.title}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
@@ -11868,13 +11822,7 @@ function AdminDashboardContent() {
                         {/* Product Header with Image */}
                         <div className="relative h-48 overflow-hidden rounded-t-lg">
                           <Image
-                            src={
-                              product.cover?.startsWith("http")
-                                ? product.cover
-                                : product.cover
-                                  ? `${API_URL}${product.cover}`
-                                  : "/placeholder-product.png"
-                            }
+                            src={resolveSharedMediaUrl(product.cover)}
                             alt={product.name}
                             fill
                             className="object-cover group-hover:scale-105 transition-transform duration-300"
@@ -12123,10 +12071,10 @@ function AdminDashboardContent() {
                       .filter((c) => c.name.toLowerCase().includes(certificateSearch.toLowerCase()))
                       .map((cert) => (
                         <Card key={cert.id} className="overflow-hidden hover:shadow-lg transition-all duration-300">
-                          {cert.photo && (
+                          {resolveMediaUrl(cert.photo) && (
                             <div className="relative h-48 bg-gray-50 border-b border-gray-100">
                               <img
-                                src={typeof cert.photo === 'string' ? (cert.photo.startsWith('http') ? cert.photo : `${API_URL}${cert.photo}`) : ''}
+                                src={resolveMediaUrl(cert.photo)}
                                 alt={cert.name}
                                 className="w-full h-full object-contain p-4"
                               />
@@ -12253,15 +12201,13 @@ function AdminDashboardContent() {
 
                       const getCurrentImageUrl = () => {
                         if (isEditing && isFile(editedGallery?.image)) {
-                          return URL.createObjectURL(editedGallery.image);
+                          return createFilePreviewUrl(editedGallery.image);
                         }
                         if (typeof item.image === "string" && item.image) {
-                          return item.image.startsWith("http")
-                            ? item.image
-                            : `${API_URL}${item.image}`;
+                          return resolveSharedMediaUrl(item.image);
                         }
                         if (isFile(item.image)) {
-                          return URL.createObjectURL(item.image);
+                          return createFilePreviewUrl(item.image);
                         }
                         return "/placeholder.svg";
                       };
@@ -12549,13 +12495,9 @@ function AdminDashboardContent() {
                             <tr key={testimonial.id} className="border-b hover:bg-blue-50/50">
                               <td className="p-3">
                                 <div className="relative w-12 h-12">
-                                  {testimonial.image ? (
+                                  {resolveMediaUrl(testimonial.image) ? (
                                     <img
-                                      src={
-                                        testimonial.image.startsWith("http")
-                                          ? testimonial.image
-                                          : `${API_URL}${testimonial.image}`
-                                      }
+                                      src={resolveMediaUrl(testimonial.image)}
                                       alt={testimonial.name}
                                       className="w-full h-full rounded-full object-cover"
                                     />
@@ -13779,9 +13721,9 @@ function AdminDashboardContent() {
                       }
                     }}
                   />
-                  {(isEditCertificateModalOpen && selectedCertificate?.photo && typeof selectedCertificate.photo === 'string') && (
+                  {(isEditCertificateModalOpen && selectedCertificate?.photo && typeof selectedCertificate.photo === 'string' && resolveMediaUrl(selectedCertificate.photo)) && (
                     <div className="h-12 w-12 rounded border bg-gray-50 flex items-center justify-center overflow-hidden shrink-0">
-                      <img src={selectedCertificate.photo.startsWith('http') ? selectedCertificate.photo : `${API_URL}${selectedCertificate.photo}`} className="h-full object-contain" alt="Current" />
+                      <img src={resolveMediaUrl(selectedCertificate.photo)} className="h-full object-contain" alt="Current" />
                     </div>
                   )}
                 </div>

@@ -6,6 +6,7 @@ import Link from "next/link";
 
 import { ArrowLeft, ChevronRight, CircleCheck, Phone, Sparkles } from "lucide-react";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { Button } from "@/components/ui/button";
 
 type UseCase = {
@@ -71,19 +72,8 @@ export default function GISServiceDetailPage() {
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const sanitizeRemoteUrl = (value?: string | null) => {
-    if (!value) return "";
-    const trimmed = value.trim();
-    return trimmed.replace(/^`+/, "").replace(/`+$/, "").trim();
-  };
-
-  const getImageUrl = (imagePath?: string | null, fallback = "/placeholder.svg") => {
-    const cleaned = sanitizeRemoteUrl(imagePath);
-    if (!cleaned) return fallback;
-    if (cleaned.startsWith("http")) return cleaned;
-    const normalized = cleaned.startsWith("/") ? cleaned : `/${cleaned}`;
-    return `${API_URL}${normalized}`;
-  };
+  const getImageUrl = (imagePath?: string | null, fallback = "/placeholder.svg") =>
+    resolveMediaUrl(imagePath, fallback);
 
   useEffect(() => {
     if (!serviceId) return;

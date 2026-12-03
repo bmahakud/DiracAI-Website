@@ -18,7 +18,7 @@ from django.db.models import F
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.renderers import JSONRenderer, BrowsableAPIRenderer
 from .models import Service, GisService, ITSolution, TeamMember, Project, ProjectMembership, GalleryItem, Product, ProductGallery, Testimonial, CompanyCertificate, EmployeeCertificate
-from .serializers import ServiceSerializer, GisServiceSerializer, ITSolutionSerializer, TeamMemberSerializer, ProjectSerializer, ProjectListSerializer, ProjectMembershipSerializer, GalleryItemSerializer, ProductSerializer, ProductGallerySerializer, TestimonialSerializer, EmployeeCertificateSerializer, PublicEmployeeCertificateSerializer, CompanyCertificateSerializer
+from .serializers import ServiceSerializer, GisServiceSerializer, ITSolutionSerializer, TeamMemberSerializer, ProjectSerializer, PublicProjectSerializer, ProjectListSerializer, ProjectMembershipSerializer, GalleryItemSerializer, ProductSerializer, ProductGallerySerializer, TestimonialSerializer, EmployeeCertificateSerializer, PublicEmployeeCertificateSerializer, CompanyCertificateSerializer
 from account.authentication import QuietJWTAuthentication
 from account.employee_models import EmployeeProfile, CurrentProjectPlan
 from account.employee_serializers import CurrentProjectPlanSerializer, PrivateProjectPlanSerializer
@@ -1161,18 +1161,10 @@ class ProjectAPI(APIView):
                 project = projects.get(pk=pk)
             except Project.DoesNotExist:
                 return Response({'error': 'Project not found'}, status=status.HTTP_404_NOT_FOUND)
-            serializer = ProjectSerializer(project, context={"request": request})
-            payload = dict(serializer.data)
-            payload.pop("employee_team_members", None)
-            payload.pop("employee_team_members_data", None)
-            return Response(payload, status=status.HTTP_200_OK)
-        serializer = ProjectSerializer(projects, many=True, context={"request": request})
-        data = list(serializer.data)
-        for item in data:
-            if isinstance(item, dict):
-                item.pop("employee_team_members", None)
-                item.pop("employee_team_members_data", None)
-        return Response(data, status=status.HTTP_200_OK)
+            serializer = PublicProjectSerializer(project, context={"request": request})
+            return Response(serializer.data, status=status.HTTP_200_OK)
+        serializer = PublicProjectSerializer(projects, many=True, context={"request": request})
+        return Response(serializer.data, status=status.HTTP_200_OK)
 
     def post(self, request, pk=None):
         if pk is not None:

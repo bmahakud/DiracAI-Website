@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { resolveMediaUrl } from "@/lib/media";
 import {
   CheckCircle,
   XCircle,
@@ -184,10 +185,10 @@ export function LeaveRequestsManager({
                 {/* Header */}
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-start gap-4 flex-1">
-                    {request.employee_avatar && (
+                    {resolveMediaUrl(request.employee_avatar, "") && (
                       <div className="w-10 h-10 rounded-full overflow-hidden flex-shrink-0">
                         <Image
-                          src={request.employee_avatar}
+                          src={resolveMediaUrl(request.employee_avatar)}
                           alt={request.employee_name}
                           width={40}
                           height={40}
@@ -437,10 +438,10 @@ export function OvertimeRequestsManager({
                 {/* Header */}
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-start gap-4 flex-1">
-                    {request.employee_avatar && (
+                    {resolveMediaUrl(request.employee_avatar, "") && (
                       <div className="w-10 h-10 rounded-full overflow-hidden flex-shrink-0">
                         <Image
-                          src={request.employee_avatar}
+                          src={resolveMediaUrl(request.employee_avatar)}
                           alt={request.employee_name}
                           width={40}
                           height={40}
@@ -857,17 +858,17 @@ export function DocumentsManager({
               </CardContent>
 
               {/* File Preview Modal */}
-              {previewId === doc.id && isFilePreviewable(doc.file) && (
+              {previewId === doc.id && isFilePreviewable(doc.file) && resolveMediaUrl(doc.file, "") && (
                 <CardContent className="pt-4 border-t">
                   {doc.file.endsWith(".pdf") ? (
                     <iframe
-                      src={doc.file}
+                      src={resolveMediaUrl(doc.file)}
                       className="w-full h-64 rounded border"
                       title={doc.title}
                     />
                   ) : (
                     <img
-                      src={doc.file}
+                      src={resolveMediaUrl(doc.file)}
                       alt={doc.title}
                       className="w-full h-64 object-contain rounded border"
                     />

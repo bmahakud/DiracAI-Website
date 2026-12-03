@@ -1,5 +1,6 @@
 "use client";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { CardContent } from "@/components/ui/card";
 import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -337,14 +338,8 @@ export default function ProjectsPage() {
   };
 
   // Get image URL - handles both full URLs and relative paths
-  const getImageUrl = (imagePath: string) => {
-    if (!imagePath) return "/placeholder.jpg";
-    let url = imagePath.trim();
-    if (!url.startsWith("http") && !url.startsWith("data:") && !url.startsWith("blob:")) {
-      url = `${API_URL}${url.startsWith("/") ? "" : "/"}${url}`;
-    }
-    return url;
-  };
+  const getImageUrl = (imagePath: string) =>
+    resolveMediaUrl(imagePath, "/placeholder.jpg");
 
   // Animation variants
   const containerVariants = {
@@ -755,13 +750,7 @@ export default function ProjectsPage() {
                     className={`absolute inset-0 bg-gradient-to-br ${selectedProject.color} opacity-90`}
                   />
                   <img
-                    src={
-                      selectedProject.image?.startsWith("http")
-                        ? selectedProject.image
-                        : selectedProject.image
-                          ? `${API_URL}${selectedProject.image}`
-                          : "/placeholder.jpg"
-                    }
+                    src={getImageUrl(selectedProject.image || selectedProject.banner_image || "")}
                     alt={selectedProject.title}
                     className="w-full h-full object-cover"
                     onError={(e) => {

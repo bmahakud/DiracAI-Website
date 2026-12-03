@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { createFilePreviewUrl, resolveMediaUrl } from "@/lib/media";
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
@@ -86,12 +87,13 @@ export const TestimonialModal = ({
                                 <img
                                     src={
                                         localTestimonial.image instanceof File
-                                            ? URL.createObjectURL(localTestimonial.image)
-                                            : typeof localTestimonial.image === "string" && localTestimonial.image
-                                                ? localTestimonial.image.startsWith("http")
+                                            ? createFilePreviewUrl(localTestimonial.image, "/default-avatar.png")
+                                            : resolveMediaUrl(
+                                                typeof localTestimonial.image === "string"
                                                     ? localTestimonial.image
-                                                    : `${API_URL}${localTestimonial.image}`
-                                                : "/default-avatar.png"
+                                                    : null,
+                                                "/default-avatar.png"
+                                            )
                                     }
                                     alt="Profile preview"
                                     className="w-full h-full rounded-full object-cover border-4 border-white shadow-lg"

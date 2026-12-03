@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import "react-easy-crop/react-easy-crop.css";
 import Cropper, { Area } from "react-easy-crop";
 import {
@@ -76,10 +77,7 @@ export const ProjectModal = ({
         }
         if (typeof img === "string" && img.trim() !== "") {
             const clean = img.split("?")[0];
-            if (clean.startsWith("http") || clean.startsWith("blob:") || clean.startsWith("data:")) {
-                return clean;
-            }
-            return `${API_URL}${clean.startsWith("/") ? "" : "/"}${clean}`;
+            return resolveMediaUrl(clean, "") || null;
         }
         return null;
     };

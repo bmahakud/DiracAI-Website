@@ -26,6 +26,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { generateSlug, getMemberBySlug, resolveSlug } from "@/lib/team";
 
 export default function TeamMemberPage() {
@@ -84,7 +85,7 @@ export default function TeamMemberPage() {
 
         const processedMember = {
           ...foundMember,
-          image: foundMember.image || "/placeholder.svg",
+          image: resolveMediaUrl(foundMember?.image),
           bio: foundMember.bio || "Team member at DiracAI",
           skills: foundMember.skills || [],
           department: foundMember.department || "General",

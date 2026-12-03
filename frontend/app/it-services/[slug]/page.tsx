@@ -1,5 +1,6 @@
 "use client";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { generateSlug } from "@/lib/team";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -120,14 +121,8 @@ export default function ServiceDetailPage({
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/(^-|-$)/g, "");
 
-  const getImageUrl = (imagePath?: string | null, fallback = "/placeholder.svg") => {
-    if (!imagePath) return fallback;
-    const cleaned = imagePath.trim().replace(/^`+/, "").replace(/`+$/, "").trim();
-    if (!cleaned) return fallback;
-    if (cleaned.startsWith("http")) return cleaned;
-    const normalized = cleaned.startsWith("/") ? cleaned : `/${cleaned}`;
-    return `${API_URL}${normalized}`;
-  };
+  const getImageUrl = (imagePath?: string | null, fallback = "/placeholder.svg") =>
+    resolveMediaUrl(imagePath, fallback);
 
   const generateServiceSlug = (id: string, title: string) => {
     const titleSlug = slugifyTitle(title);
@@ -737,11 +732,7 @@ export default function ServiceDetailPage({
                   {service.pdf_booklet && (
                     <div className="mt-4 pt-4 border-t border-border/50">
                       <Link
-                        href={
-                          service.pdf_booklet.startsWith("http")
-                            ? service.pdf_booklet
-                            : `${API_URL}${service.pdf_booklet}`
-                        }
+                        href={resolveMediaUrl(service.pdf_booklet, "#")}
                         target="_blank"
                         className="block"
                       >

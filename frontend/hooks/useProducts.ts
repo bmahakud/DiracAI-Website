@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 
 type ApiGalleryImage = { id: number; image: string; created_at?: string };
 type ApiProduct = {
@@ -73,16 +74,6 @@ function normalizeBaseUrl(base: string) {
   if (!b) b = "https://diracai.com";
   if (!/^https?:\/\//i.test(b)) b = `https://${b}`;
   return b.replace(/\/+$/, "");
-}
-
-function absolutizeUrl(url: string, base: string) {
-  const u = (url || "").trim();
-  if (!u) return "";
-  if (/^https?:\/\//i.test(u)) return u;
-  if (u.startsWith("//")) return `https:${u}`;
-  const b = normalizeBaseUrl(base);
-  if (u.startsWith("/")) return `${b}${u}`;
-  return `${b}/${u}`;
 }
 
 function toText(v: unknown): string {
@@ -220,16 +211,16 @@ function normalizeHref(url?: string | null) {
   return `https://${u}`;
 }
 
-function mapProduct(p: ApiProduct, apiBase: string): UiProduct {
+function mapProduct(p: ApiProduct, _apiBase: string): UiProduct {
   const catRaw = String(p.category ?? "").trim();
   const iconKey = iconKeyFromCategory(catRaw);
   const cover =
-    absolutizeUrl(String(p.cover ?? ""), apiBase) ||
-    absolutizeUrl(String(p.gallery_images?.[0]?.image ?? ""), apiBase) ||
+    resolveMediaUrl(p.cover, "") ||
+    resolveMediaUrl(p.gallery_images?.[0]?.image, "") ||
     "/placeholder.svg?height=600&width=900&query=product%20cover";
 
   const galleryImages = (p.gallery_images ?? [])
-    .map((g) => absolutizeUrl(String(g.image || ""), apiBase))
+    .map((g) => resolveMediaUrl(g?.image, ""))
     .filter(Boolean);
 
   const iconText =

@@ -1058,6 +1058,16 @@ class ProjectSerializer(serializers.ModelSerializer):
             return project
 
 
+class PublicProjectSerializer(ProjectSerializer):
+    """Project serializer for public /api/projects/ endpoints without internal employee queries."""
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields.pop("employee_team_members", None)
+        fields.pop("employee_team_members_data", None)
+        return fields
+
+
 class ProjectListSerializer(serializers.ModelSerializer):
     image = ProjectSerializer._ImageFileOrUrlField(required=False, allow_null=True)
     project_manager_name = serializers.SerializerMethodField()

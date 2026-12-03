@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
@@ -366,13 +367,9 @@ export const ServiceModal = ({
                                     <div className="mt-2">
                                         <p className="text-xs text-gray-600">Current image:</p>
                                         <img
-                                            src={
-                                                typeof service.image === "string" && service.image
-                                                    ? service.image.startsWith("http")
-                                                        ? service.image
-                                                        : `${API_URL}${service.image}`
-                                                    : "/placeholder-service.png"
-                                            }
+                                            src={resolveMediaUrl(
+                                                typeof service.image === "string" ? service.image : null
+                                            )}
                                             alt="Service preview"
                                             className="w-60 h-32 object-cover rounded-lg mt-1"
                                         />
@@ -517,10 +514,10 @@ export const ServiceModal = ({
                                                     }}
                                                     placeholder="https://example.com/image.jpg"
                                                 />
-                                                {uc.image && (
+                                                {resolveMediaUrl(uc.image, "") && (
                                                     <div className="mt-2">
                                                         <img
-                                                            src={uc.image}
+                                                            src={resolveMediaUrl(uc.image)}
                                                             alt="Preview"
                                                             className="w-32 h-20 object-cover rounded"
                                                             onError={(e) => (e.currentTarget.style.display = 'none')}

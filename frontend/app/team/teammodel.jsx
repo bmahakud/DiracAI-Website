@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import Image from "next/image"
 import { useState } from "react"
+import { resolveMediaUrl } from "@/lib/media"
 
 export default function TeamModal({ member, isOpen, onClose }) {
   const [imageScale, setImageScale] = useState(1)
@@ -159,7 +160,7 @@ export default function TeamModal({ member, isOpen, onClose }) {
                     }}
                   >
                     <Image
-                      src={member.image || "/placeholder.svg"}
+                      src={resolveMediaUrl(member?.image)}
                       alt={member.name}
                       width={400}
                       height={400}

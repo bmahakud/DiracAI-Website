@@ -1,5 +1,6 @@
 "use client"
 import { API_URL } from '@/lib/config';
+import { resolveMediaUrl } from '@/lib/media';
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Navigation } from "swiper/modules";
 import "swiper/css";
@@ -118,7 +119,7 @@ export default function TeamPage() {
         // Validate and transform data based on member_type
         const processMember = (member: any) => ({
           ...member,
-          image: member.image || "/placeholder.svg",
+          image: resolveMediaUrl(member?.image),
           bio: member.bio || "Team member at DiracAI",
           skills: member.skills || [],
           department: member.department || "General",

@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { ArrowLeft, Check, Shield } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -75,13 +76,18 @@ export default function CertificatesPage() {
               >
                 <Card className="h-full border border-gray-200 shadow-sm hover:shadow-xl transition-shadow duration-300 overflow-hidden bg-white">
                   <div className="relative h-56 bg-white border-b border-gray-100 flex items-center justify-center p-8 group">
-                    {cert.photo && (
+                    {resolveMediaUrl(typeof cert?.photo === "string" ? cert.photo : null, "") ? (
                       <Image
-                        src={typeof cert.photo === 'string' ? (cert.photo.startsWith('http') ? cert.photo : `${API_URL}${cert.photo}`) : ''}
+                        src={resolveMediaUrl(typeof cert?.photo === "string" ? cert.photo : null, "")}
                         alt={`${cert.name} Logo`}
                         fill
                         className="object-contain p-8 transition-transform duration-500 group-hover:scale-105"
                       />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center text-gray-400">
+                        <Shield className="size-10 mb-2" />
+                        <span className="text-xs font-medium text-center">{cert.name}</span>
+                      </div>
                     )}
                   </div>
                   <CardContent className="p-8 relative">

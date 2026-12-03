@@ -35,6 +35,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { MapPin, Phone, Mail } from "lucide-react";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 
 
 // Animated counter component
@@ -491,9 +492,10 @@ export default function AboutPage() {
   ]
 
   const currentFounder = foundersList.length > 0 ? foundersList[currentFounderIndex] : null;
-  const founderImageUrl = currentFounder?.image
-    ? (currentFounder.image.startsWith('http') ? currentFounder.image : `${API_URL}${currentFounder.image}`)
-    : "/hero background photos/leadership.png";
+  const founderImageUrl = resolveMediaUrl(
+    typeof currentFounder?.image === "string" ? currentFounder.image : null,
+    "/hero background photos/leadership.png"
+  );
 
   return (
     <div ref={containerRef} className="flex min-h-screen flex-col overflow-hidden">
@@ -989,8 +991,8 @@ export default function AboutPage() {
                 <Link href={`/it-services`} className="flex flex-col flex-grow group">
                   <div className="flex flex-col h-full cursor-pointer w-full bg-transparent hover:bg-white transition-colors duration-300 p-5 md:p-6">
                     <div className="relative h-48 md:h-52 overflow-hidden flex-shrink-0 mb-5 bg-slate-800">
-                      {service.image ? (
-                        <img src={service.image.startsWith("http") ? service.image : `${API_URL}${service.image}`} alt={service.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                      {resolveMediaUrl(service.image, "") ? (
+                        <img src={resolveMediaUrl(service.image)} alt={service.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-6xl bg-blue-900/40 transition-transform duration-700 group-hover:scale-105">
                           {service.icon || "⚡"}
@@ -1036,25 +1038,41 @@ export default function AboutPage() {
           </motion.div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4 md:gap-6 relative z-30">
-            {homeCertificates.map((cert, i) => (
-              <motion.div
-                key={cert.id || i}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: i * 0.05 }}
-                className="bg-white border border-gray-100 overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-300 p-4 h-32 flex items-center justify-center"
-              >
-                <div className="relative w-full h-full flex items-center justify-center">
-                  <Image
-                    src={cert.photo && typeof cert.photo === 'string' ? (cert.photo.startsWith('http') ? cert.photo : `${API_URL}${cert.photo}`) : ''}
-                    alt={`${cert.name} Logo`}
-                    fill
-                    className="object-contain"
-                  />
-                </div>
-              </motion.div>
-            ))}
+            {homeCertificates.map((cert, i) => {
+              const certPhotoSrc = resolveMediaUrl(
+                typeof cert?.photo === "string" ? cert.photo : null,
+                ""
+              );
+
+              return (
+                <motion.div
+                  key={cert.id || i}
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ duration: 0.5, delay: i * 0.05 }}
+                  className="bg-white border border-gray-100 overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-300 p-4 h-32 flex items-center justify-center"
+                >
+                  <div className="relative w-full h-full flex items-center justify-center">
+                    {certPhotoSrc ? (
+                      <Image
+                        src={certPhotoSrc}
+                        alt={`${cert.name} Logo`}
+                        fill
+                        className="object-contain"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center text-center px-2 text-gray-500">
+                        <Award className="size-5 text-blue-600 mb-1 shrink-0" />
+                        <span className="text-xs font-medium line-clamp-2">
+                          {cert.name}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </motion.div>
+              );
+            })}
           </div>
 
           <div className="mt-16 flex justify-center relative z-10">

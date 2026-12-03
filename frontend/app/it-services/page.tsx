@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useState, useEffect } from "react";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 
 type Service = {
   id: string;
@@ -93,12 +94,8 @@ export default function ITServicesPage() {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/(^-|-$)/g, "");
 
-  const getImageUrl = (imagePath?: string | null, fallback = "/placeholder.svg") => {
-    if (!imagePath) return fallback;
-    if (imagePath.startsWith("http")) return imagePath;
-    const normalized = imagePath.startsWith("/") ? imagePath : `/${imagePath}`;
-    return `${API_URL}${normalized}`;
-  };
+  const getImageUrl = (imagePath?: string | null, fallback = "/placeholder.svg") =>
+    resolveMediaUrl(imagePath, fallback);
 
   // Generate slug from service ID and title
   const generateServiceSlug = (id: string, title: string) => {

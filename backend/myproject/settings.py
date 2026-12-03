@@ -1,4 +1,4 @@
-﻿
+
 import os
 from pathlib import Path
 from datetime import date, time, timedelta
@@ -312,7 +312,7 @@ USE_L10N = True
 
 USE_TZ = True
 
-ALWAYS_UPLOAD_FILES_TO_AWS=True
+ALWAYS_UPLOAD_FILES_TO_AWS = os.environ.get("ALWAYS_UPLOAD_FILES_TO_AWS", "True").lower() in ("true", "1")
 
 #This means you are uploding to AWS even when running locally
 
@@ -320,17 +320,24 @@ ALWAYS_UPLOAD_FILES_TO_AWS=True
 #if BASE_URL=="http://127.0.0.1:8000":#http://webapp.diracai.com
 
 if ALWAYS_UPLOAD_FILES_TO_AWS:    
-   AWS_ACCESS_KEY_ID='UCW66UXZOVY3QVYQLSEK'
+   AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID", "UCW66UXZOVY3QVYQLSEK")
    AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY", "")
-   AWS_STORAGE_BUCKET_NAME='edrspace'
-   AWS_S3_ENDPOINT_URL='https://sgp1.digitaloceanspaces.com'
+   AWS_STORAGE_BUCKET_NAME = os.environ.get("AWS_STORAGE_BUCKET_NAME", "edrspace")
+   AWS_S3_ENDPOINT_URL = os.environ.get("AWS_S3_ENDPOINT_URL", "https://sgp1.digitaloceanspaces.com")
+   AWS_S3_CUSTOM_DOMAIN = (
+      os.environ.get(
+         "AWS_S3_CUSTOM_DOMAIN",
+         f"{AWS_STORAGE_BUCKET_NAME}.sgp1.digitaloceanspaces.com",
+      ).strip()
+      or None
+   )
    AWS_QUERYSTRING_AUTH = False
    AWS_DEFAULT_ACL = 'public-read'
    AWS_S3_OBJECT_PARAMETERS = {
       'CacheControl': 'max-age=86400',
    }
-   AWS_LOCATION='edrcontainer1'
-   STATIC_URL = 'https://%s/%s/'%(AWS_S3_ENDPOINT_URL,AWS_LOCATION)
+   AWS_LOCATION = os.environ.get("AWS_LOCATION", "edrcontainer1")
+   STATIC_URL = f"{AWS_S3_ENDPOINT_URL.rstrip('/')}/{AWS_STORAGE_BUCKET_NAME}/{AWS_LOCATION}/"
    STATICFILES_STORAGE = 'storages.backends.s3boto3.S3Boto3Storage'
    DEFAULT_FILE_STORAGE = 'storages.backends.s3boto3.S3Boto3Storage'
 
@@ -352,21 +359,14 @@ if not ALWAYS_UPLOAD_FILES_TO_AWS:
    STATIC_URL = '/static/'
 
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
-
-
-
+MEDIA_ROOT = os.path.join(BASE_DIR, 'media_cdn')
 
 STATICFILES_DIRS = [
     os.path.join(BASE_DIR, 'static'),
-    os.path.join(BASE_DIR, 'media'),
    # os.path.join(BASE_DIR,'build/static')
 ]
 
-
-
 #STATIC_ROOT = os.path.join(BASE_DIR, 'static_cdn')
-MEDIA_ROOT = os.path.join(BASE_DIR, 'media_cdn')
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (

@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl as resolveSharedMediaUrl } from "@/lib/media";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import useAuth from "@/hooks/useAuth";
@@ -246,13 +247,8 @@ interface PrivateProjectResponse {
 const cleanText = (value: unknown) =>
   typeof value === "string" ? value.trim().replace(/^`+|`+$/g, "").trim() : "";
 
-const resolveMediaUrl = (value: unknown) => {
-  const v = cleanText(value);
-  if (!v) return "";
-  if (v.startsWith("http://") || v.startsWith("https://")) return v;
-  if (v.startsWith("/")) return `${API_URL}${v}`;
-  return `${API_URL}/${v}`;
-};
+const resolveMediaUrl = (value: unknown) =>
+  resolveSharedMediaUrl(cleanText(value), "");
 
 const resolveId = (value: any) => {
   if (value === undefined || value === null) return "";
@@ -654,19 +650,8 @@ export default function EmployeeDashboard() {
     return { Authorization: `Bearer ${token}` };
   }, [router]);
 
-  const resolveAttachmentUrl = useCallback((rawUrl?: string | null): string => {
-    if (!rawUrl) return "";
-    const cleaned = String(rawUrl).trim();
-    if (
-      cleaned.startsWith("http://") ||
-      cleaned.startsWith("https://") ||
-      cleaned.startsWith("blob:") ||
-      cleaned.startsWith("data:")
-    ) {
-      return cleaned;
-    }
-    return `${API_URL}${cleaned.startsWith("/") ? "" : "/"}${cleaned}`;
-  }, []);
+  const resolveAttachmentUrl = useCallback((rawUrl?: string | null): string =>
+    resolveSharedMediaUrl(rawUrl, ""), []);
 
   const resolveTicketId = useCallback((t: any): string => {
     const raw = t?.id ?? t?.ticket_id ?? t?.ticketId ?? t?.ticket?.id;

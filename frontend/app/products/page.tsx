@@ -49,6 +49,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 
 /* ----------------------------- Types (API) ----------------------------- */
 type ApiGalleryImage = {
@@ -545,14 +546,7 @@ function normalizeUrlMaybe(url?: string | null): string | undefined {
 }
 
 function normalizeImageUrl(pathOrUrl?: string | null): string {
-  const raw = String(pathOrUrl ?? "").trim();
-  if (!raw) return "/placeholder.svg";
-
-  if (/^https?:\/\//i.test(raw)) return raw;
-
-  const origin = (API_URL || ORIGIN_FALLBACK).replace(/\/+$/, "");
-  if (raw.startsWith("/")) return `${origin}${raw}`;
-  return `${origin}/${raw}`;
+  return resolveMediaUrl(pathOrUrl, "/placeholder.svg");
 }
 
 function toUiProduct(p: ApiProduct): UiProduct {
@@ -567,8 +561,8 @@ function toUiProduct(p: ApiProduct): UiProduct {
     .filter((u) => u && u !== "/placeholder.svg");
 
   const coverUrl =
-    normalizeImageUrl(p.cover) ||
-    (p.gallery_images?.[0]?.image ? normalizeImageUrl(p.gallery_images[0].image) : "/placeholder.svg");
+    resolveMediaUrl(p.cover, "") ||
+    resolveMediaUrl(p.gallery_images?.[0]?.image, "/placeholder.svg");
 
   const iconKey = pickIconKey(category);
 

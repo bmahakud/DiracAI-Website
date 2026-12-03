@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { fetchSiteConfig, getCachedConfig, fetchHeroVideos, type SiteConfig, type HeroVideoItem } from "@/lib/site-config";
 import { certifications } from "@/lib/data/certifications";
 import Link from "next/link";
@@ -304,7 +305,7 @@ export default function LandingPage() {
 
   const showcaseSections = [
     {
-      image: "/office_images/office-image1.jpeg",
+      image: "/office_images/office-image1.jpg",
       title: "Team Spirit",
       description:
         "We enjoy working together. Quick catchups, open conversations, and a friendly vibe keep things moving.",
@@ -316,7 +317,7 @@ export default function LandingPage() {
         "A calm, welcoming setup that helps us focus and do our best work every day.",
     },
     {
-      image: "/office_images/officeImage3.jpeg",
+      image: "/office_images/officeImage3.jpg",
       title: "From Ideas to Impact",
       description:
         "We plan together, build together, and celebrate the wins together.",
@@ -324,11 +325,8 @@ export default function LandingPage() {
   ];
 
   // Helper functions for testimonials
-  const getImageUrl = (imagePath: string) => {
-    if (!imagePath) return "/default-avatar.png";
-    if (imagePath.startsWith("http")) return imagePath;
-    return `${API_URL}${imagePath}`;
-  };
+  const getImageUrl = (imagePath: string) =>
+    resolveMediaUrl(imagePath, "/default-avatar.png");
 
   const toggleReadMore = (index: number) => {
     setExpandedCards((prev) =>
@@ -367,48 +365,69 @@ export default function LandingPage() {
               className={`flex w-full h-full ${isTransitioning ? "transition-transform duration-1000 ease-in-out" : ""}`}
               style={{ transform: `translateX(-${trackIndex * 100}%)` }}
             >
-              {[...heroVideos, ...(heroVideos.length > 1 ? [heroVideos[0]] : [])].map((v, i) => (
-                <div
-                  key={`${v.id}-${i}`}
-                  className="w-full h-full shrink-0 relative"
-                >
-                  {v.media_type === "image" ? (
-                    <img
-                      src={v.image_url ?? ""}
-                      className="w-full h-full object-cover"
-                      alt={v.title || "Hero Media"}
-                      onLoad={() => { if (i === 0) setVideoLoaded(true); }}
-                    />
-                  ) : (
-                    <video
-                      ref={el => { if (el && i < heroVideos.length) videoRefs.current.set(v.id, el); }}
-                      muted
-                      autoPlay={i === heroVideos.length}
-                      loop={heroVideos.length === 1}
-                      playsInline
-                      preload={i === 0 ? "auto" : "metadata"}
-                      onLoadedData={() => { if (i === 0) setVideoLoaded(true); }}
-                      className="w-full h-full object-cover"
-                    >
-                      <source src={v.video_url ?? ""} type="video/mp4" />
-                    </video>
-                  )}
-                </div>
-              ))}
+              {[...heroVideos, ...(heroVideos.length > 1 ? [heroVideos[0]] : [])].map((v, i) => {
+                const heroImageSrc = resolveMediaUrl(v.image_url, "");
+                const heroVideoSrc = resolveMediaUrl(v.video_url, "");
+
+                return (
+                  <div
+                    key={`${v.id}-${i}`}
+                    className="w-full h-full shrink-0 relative"
+                  >
+                    {v.media_type === "image" ? (
+                      heroImageSrc ? (
+                        <img
+                          src={heroImageSrc}
+                          className="w-full h-full object-cover"
+                          alt={v.title || "Hero Media"}
+                          onLoad={() => { if (i === 0) setVideoLoaded(true); }}
+                        />
+                      ) : (
+                        <div
+                          role="img"
+                          aria-label={v.title || "Hero Media"}
+                          className="w-full h-full bg-gradient-to-br from-primary/20 via-blue-600/30 to-purple-600/20"
+                        />
+                      )
+                    ) : heroVideoSrc ? (
+                      <video
+                        ref={el => { if (el && i < heroVideos.length) videoRefs.current.set(v.id, el); }}
+                        muted
+                        autoPlay={i === heroVideos.length}
+                        loop={heroVideos.length === 1}
+                        playsInline
+                        preload={i === 0 ? "auto" : "metadata"}
+                        onLoadedData={() => { if (i === 0) setVideoLoaded(true); }}
+                        className="w-full h-full object-cover"
+                      >
+                        <source src={heroVideoSrc} type="video/mp4" />
+                      </video>
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-primary/20 via-blue-600/30 to-purple-600/20" />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             // ── Fallback single video ──────────────────────────────
-            <video
-              ref={videoRef}
-              autoPlay muted loop playsInline preload="metadata"
-              className={`w-full h-full object-cover transition-opacity duration-1000 ${videoLoaded ? "opacity-100" : "opacity-0"}`}
-              onLoadedData={() => setVideoLoaded(true)}
-            >
-              <source
-                src={siteConfig?.hero_video_url ?? "/Hero Section Video/AI_Robot_Video_Generation.mp4"}
-                type="video/mp4"
-              />
-            </video>
+            (() => {
+              const singleHeroVideoSrc =
+                resolveMediaUrl(siteConfig?.hero_video_url, "") ||
+                "/Hero Section Video/AI_Robot_Video_Generation.mp4";
+              return (
+                <video
+                  ref={videoRef}
+                  autoPlay muted loop playsInline preload="metadata"
+                  className={`w-full h-full object-cover transition-opacity duration-1000 ${videoLoaded ? "opacity-100" : "opacity-0"}`}
+                  onLoadedData={() => setVideoLoaded(true)}
+                >
+                  {singleHeroVideoSrc ? (
+                    <source src={singleHeroVideoSrc} type="video/mp4" />
+                  ) : null}
+                </video>
+              );
+            })()
           )}
 
           {!videoLoaded && heroVideos.length === 0 && (
@@ -608,8 +627,8 @@ export default function LandingPage() {
                 <Link href={`/it-services`} className="flex flex-col flex-grow group">
                   <div className="flex flex-col h-full cursor-pointer w-full bg-transparent hover:bg-white transition-colors duration-300 p-5 md:p-6">
                     <div className="relative h-48 md:h-52 overflow-hidden flex-shrink-0 mb-5 bg-slate-800">
-                      {service.image ? (
-                        <img src={service.image.startsWith("http") ? service.image : `${API_URL}${service.image}`} alt={service.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                      {resolveMediaUrl(service.image, "") ? (
+                        <img src={resolveMediaUrl(service.image)} alt={service.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-6xl bg-blue-900/40 transition-transform duration-700 group-hover:scale-105">
                           {service.icon || "⚡"}
@@ -909,7 +928,7 @@ export default function LandingPage() {
             <div className="flex flex-wrap justify-center gap-0 max-w-7xl mx-auto items-stretch">
               {homeProducts.length > 0 ? (
                 homeProducts.map((product, idx) => {
-                  const coverUrl = product.cover || "/default-placeholder.png";
+                  const coverUrl = resolveMediaUrl(product.cover);
 
                   return (
                     <motion.div
@@ -1007,25 +1026,41 @@ export default function LandingPage() {
           </motion.div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4 md:gap-6 relative z-30">
-            {homeCertificates.map((cert, i) => (
-              <motion.div
-                key={cert.id || i}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: i * 0.05 }}
-                className="bg-white border border-gray-100 overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-300 p-4 h-32 flex items-center justify-center"
-              >
-                <div className="relative w-full h-full flex items-center justify-center">
-                  <Image
-                    src={cert.photo && typeof cert.photo === 'string' ? (cert.photo.startsWith('http') ? cert.photo : `${API_URL}${cert.photo}`) : ''}
-                    alt={`${cert.name} Logo`}
-                    fill
-                    className="object-contain"
-                  />
-                </div>
-              </motion.div>
-            ))}
+            {homeCertificates.map((cert, i) => {
+              const certPhotoSrc = resolveMediaUrl(
+                typeof cert?.photo === "string" ? cert.photo : null,
+                ""
+              );
+
+              return (
+                <motion.div
+                  key={cert.id || i}
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ duration: 0.5, delay: i * 0.05 }}
+                  className="bg-white border border-gray-100 overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-300 p-4 h-32 flex items-center justify-center"
+                >
+                  <div className="relative w-full h-full flex items-center justify-center">
+                    {certPhotoSrc ? (
+                      <Image
+                        src={certPhotoSrc}
+                        alt={`${cert.name} Logo`}
+                        fill
+                        className="object-contain"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center text-center px-2 text-gray-500">
+                        <Award className="size-5 text-blue-600 mb-1 shrink-0" />
+                        <span className="text-xs font-medium line-clamp-2">
+                          {cert.name}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </motion.div>
+              );
+            })}
           </div>
 
           <div className="mt-16 flex justify-center relative z-10">

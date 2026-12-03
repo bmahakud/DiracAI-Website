@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { Linkedin, Award, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { API_URL } from '@/lib/config';
+import { resolveMediaUrl } from '@/lib/media';
 import { generateSlug } from "@/lib/team";
 
 export default function LeadershipPage() {
@@ -14,7 +16,7 @@ export default function LeadershipPage() {
   useEffect(() => {
     const fetchTeam = async () => {
       try {
-        const response = await fetch('https://diracai.com/api/team/');
+        const response = await fetch(`${API_URL}/api/team/`);
         const data = await response.json();
         // Filter for founders/leaders
         const filtered = data.filter((member: any) =>
@@ -109,7 +111,7 @@ export default function LeadershipPage() {
                     {/* Image Block */}
                     <div className="relative h-[400px] w-full overflow-hidden bg-slate-100 flex-shrink-0">
                       <Image
-                        src={leader.image || '/placeholder.svg'}
+                        src={resolveMediaUrl(leader.image)}
                         alt={leader.name}
                         fill
                         className="object-cover object-top transition-transform duration-1000 group-hover:scale-105"

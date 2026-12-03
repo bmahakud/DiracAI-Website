@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import useAuth from "@/hooks/useAuth";
 import { Paperclip, Link2, Plus, Trash2, Loader2, ExternalLink, AlertCircle, X, Check } from "lucide-react";
 
@@ -446,7 +447,9 @@ export default function WorkPlanAttachments({
         <div className="space-y-1.5">
           {attachments.map((att) => {
             const isLink = Boolean(att.is_link || (att.link_url && !att.file_url && !att.url?.includes("/media/")));
-            const targetUrl = att.link_url || att.file_url || att.url || "#";
+            const targetUrl = isLink
+              ? att.link_url || att.url || "#"
+              : resolveMediaUrl(att.file_url || att.url, "#");
             const customTitle = (att.title || "").trim();
             const displayName = customTitle || att.display_name?.trim() || att.file_name || (isLink ? att.link_url : "Attachment");
 

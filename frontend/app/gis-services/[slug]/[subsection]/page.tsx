@@ -6,6 +6,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowLeft, ChevronRight, CircleCheck, ChevronLeft, ExternalLink } from "lucide-react";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -72,19 +73,8 @@ export default function GISExploreSubsectionPage() {
   const serviceSlug = params.slug as string;
   const subsectionSlug = params.subsection as string;
 
-  const sanitizeRemoteUrl = (value?: string | null) => {
-    if (!value) return "";
-    const trimmed = value.trim();
-    return trimmed.replace(/^`+/, "").replace(/`+$/, "").trim();
-  };
-
-  const getImageUrl = (imagePath?: string | null, fallback = "/placeholder.svg") => {
-    const cleaned = sanitizeRemoteUrl(imagePath);
-    if (!cleaned) return fallback;
-    if (cleaned.startsWith("http")) return cleaned;
-    const normalized = cleaned.startsWith("/") ? cleaned : `/${cleaned}`;
-    return `${API_URL}${normalized}`;
-  };
+  const getImageUrl = (imagePath?: string | null, fallback = "/placeholder.svg") =>
+    resolveMediaUrl(imagePath, fallback);
 
   const [service, setService] = useState<GISService | null>(null);
   const [subsection, setSubsection] = useState<ExploreSubsection | null>(null);

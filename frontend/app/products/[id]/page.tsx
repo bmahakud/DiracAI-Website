@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -169,11 +170,7 @@ export default function ProductDetailsPage() {
     if (imagePath && typeof imagePath === "object" && "image" in imagePath) {
       imagePath = imagePath.image;
     }
-    const path = String(imagePath ?? "").trim();
-    if (!path) return "/placeholder.svg";
-    if (path.startsWith("http")) return path;
-    if (path.startsWith("/")) return path;
-    return `${API_URL}${path}`;
+    return resolveMediaUrl(typeof imagePath === "string" ? imagePath : null, "/placeholder.svg");
   };
 
   if (loading) {

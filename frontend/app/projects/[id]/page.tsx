@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -160,14 +161,8 @@ export default function ProjectDetailsPage() {
     }
   }, [id]);
 
-  const getImageUrl = (imagePath: string) => {
-    if (!imagePath) return "/placeholder.svg";
-    let url = imagePath.trim();
-    if (!url.startsWith("http") && !url.startsWith("data:") && !url.startsWith("blob:")) {
-      url = `${API_URL}${url.startsWith("/") ? "" : "/"}${url}`;
-    }
-    return url;
-  };
+  const getImageUrl = (imagePath: string) =>
+    resolveMediaUrl(imagePath, "/placeholder.svg");
 
   if (loading) {
     return (
@@ -468,8 +463,8 @@ export default function ProjectDetailsPage() {
                 </p>
 
                 <div className="flex items-center gap-3 relative z-10 border-t border-white/20 pt-4 mt-2">
-                  {project?.testimonial_image && (
-                    <img src={project.testimonial_image} alt={project.testimonial_name} className="size-10 rounded-full bg-white/20 object-cover" />
+                  {resolveMediaUrl(project?.testimonial_image, "") && (
+                    <img src={resolveMediaUrl(project.testimonial_image)} alt={project.testimonial_name} className="size-10 rounded-full bg-white/20 object-cover" />
                   )}
                   <div>
                     <div className="text-white font-semibold text-sm">{project.testimonial_name || "Client"}</div>

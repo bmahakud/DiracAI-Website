@@ -1,6 +1,8 @@
+import { resolveMediaUrl } from "@/lib/media";
+
 <CardContent className="p-4 text-center">
   <img
-    src={member.image}
+    src={resolveMediaUrl(member?.image)}
     alt={member.name}
     className="w-24 h-24 mx-auto rounded-full object-cover"
   />

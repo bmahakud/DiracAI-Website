@@ -11,6 +11,7 @@ import { useTheme } from "next-themes";
 import useAuth from "@/hooks/useAuth";
 import { NavLink } from "@/components/NavLink";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { getCachedConfig, fetchSiteConfig } from "@/lib/site-config";
 
 
@@ -177,17 +178,8 @@ function HeaderInner() {
     return isNumericId ? `${id}-${titleSlug}` : id;
   };
 
-  const sanitizeRemoteUrl = (value?: string | null) => {
-    if (!value) return "";
-    const trimmed = value.trim();
-    return trimmed.replace(/^`+/, "").replace(/`+$/, "").trim();
-  };
-
-  const getImageUrl = (imagePath?: string | null, fallback = "/placeholder.svg") => {
-    const cleaned = sanitizeRemoteUrl(imagePath);
-    if (!cleaned) return fallback;
-    return cleaned;
-  };
+  const getImageUrl = (imagePath?: string | null, fallback = "/placeholder.svg") =>
+    resolveMediaUrl(imagePath, fallback);
 
   const parseExplore = (raw: any): ExploreSection | null => {
     if (!raw || typeof raw !== "object") return null;

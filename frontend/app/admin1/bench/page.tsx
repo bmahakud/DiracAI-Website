@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import useAuth from "@/hooks/useAuth";
 import AdminSidebar from "@/components/admin/AdminSidebar";
 import {
@@ -126,12 +127,15 @@ const getDepartment = (employee: Employee) =>
   ) || "Department not specified";
 
 const getPhoto = (employee: Employee) =>
-  cleanText(
-    employee.profile_image ??
-      employee.profile_photo ??
-      employee.photo ??
-      employee.image ??
-      employee.avatar
+  resolveMediaUrl(
+    cleanText(
+      employee.profile_image ??
+        employee.profile_photo ??
+        employee.photo ??
+        employee.image ??
+        employee.avatar
+    ),
+    ""
   );
 
 function BenchContent() {

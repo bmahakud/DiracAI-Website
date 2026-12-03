@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { resolveMediaPreview, resolveMediaUrl } from "@/lib/media";
 import { useState, useEffect, useCallback } from "react";
 import "react-easy-crop/react-easy-crop.css";
 import Cropper, { Area } from "react-easy-crop";
@@ -91,13 +92,9 @@ export const TeamModal = ({
                 if (!member.image) {
                     setImagePreview("");
                 } else if (typeof member.image === "string") {
-                    if (member.image.startsWith("http")) {
-                        setImagePreview(member.image);
-                    } else {
-                        setImagePreview(`${API_URL}${member.image}`);
-                    }
+                    setImagePreview(resolveMediaUrl(member.image, ""));
                 } else {
-                    setImagePreview(URL.createObjectURL(member.image));
+                    setImagePreview(resolveMediaPreview(member.image, "").url);
                 }
             } else {
                 setLocalMember({

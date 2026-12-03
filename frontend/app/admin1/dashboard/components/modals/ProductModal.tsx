@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import useAuth from "@/hooks/useAuth";
 import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
@@ -620,7 +621,7 @@ export const ProductModal = ({
                                                     Current cover image:
                                                 </p>
                                                 <img
-                                                    src={`${API_URL}${localProduct.cover}`}
+                                                    src={resolveMediaUrl(localProduct.cover)}
                                                     alt="Cover preview"
                                                     className="w-32 h-32 object-cover rounded-lg mt-1"
                                                 />
@@ -659,7 +660,7 @@ export const ProductModal = ({
                                                 >
                                                     <div className="aspect-square bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden">
                                                         <img
-                                                            src={`${API_URL}${image.image}`}
+                                                            src={resolveMediaUrl(image.image)}
                                                             alt={`Existing gallery ${index + 1}`}
                                                             className="w-full h-full object-cover"
                                                         />

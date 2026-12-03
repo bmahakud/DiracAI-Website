@@ -3,15 +3,12 @@
 import { useEffect, useState } from "react";
 import { Award, CheckCircle2, Clock, FileWarning, Printer, ShieldCheck, XCircle } from "lucide-react";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 
 type Certificate = Record<string, any>;
 
 const mediaUrl = (value: unknown) =>
-  typeof value === "string" && value
-    ? value.startsWith("http")
-      ? value
-      : `${API_URL}${value.startsWith("/") ? "" : "/"}${value}`
-    : "";
+  resolveMediaUrl(typeof value === "string" ? value : null, "");
 
 const employeeName = (certificate: Certificate) => {
   if (!certificate) return "—";

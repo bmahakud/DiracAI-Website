@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import { Trash2, MonitorPlay, Film, Image as ImageIcon, UploadCloud, Check, RotateCcw, Save } from "lucide-react";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { motion, AnimatePresence } from "framer-motion";
 import useAuth from "@/hooks/useAuth";
 
@@ -204,11 +205,8 @@ export default function HeroMediaDashboard() {
     }
   };
 
-  const getMediaUrl = (url: string | null) => {
-    if (!url) return "";
-    if (url.startsWith("/")) return `${API_URL}${url}`;
-    return url;
-  };
+  const getMediaUrl = (url: string | null) =>
+    resolveMediaUrl(url, "");
 
   const currentPreviewSlide = selectedMedia[currentSlideIndex];
 
@@ -269,9 +267,9 @@ export default function HeroMediaDashboard() {
             return (
               <div key={media.id} className={`flex flex-col bg-white rounded-2xl overflow-hidden border-2 transition-all ${isSelected ? 'border-[#2452FF] shadow-md shadow-blue-900/10' : 'border-gray-100 hover:border-gray-200 shadow-sm'}`}>
                 <div className="aspect-video relative bg-gray-100 group shrink-0">
-                  {media.media_type === 'image' && media.image_url ? (
+                  {media.media_type === 'image' && getMediaUrl(media.image_url) ? (
                     <img src={getMediaUrl(media.image_url)} alt={media.title} className="w-full h-full object-cover" />
-                  ) : media.media_type === 'video' && media.video_url ? (
+                  ) : media.media_type === 'video' && getMediaUrl(media.video_url) ? (
                     <video src={getMediaUrl(media.video_url)} autoPlay loop muted playsInline className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full flex flex-col items-center justify-center text-gray-400 bg-gray-50">

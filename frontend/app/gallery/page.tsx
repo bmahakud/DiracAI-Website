@@ -1,5 +1,6 @@
 "use client"
 import { API_URL } from '@/lib/config';
+import { resolveMediaUrl } from '@/lib/media';
 import { motion } from "framer-motion"
 import { Card } from "@/components/ui/card"
 import Image from "next/image"
@@ -224,11 +225,7 @@ export default function GalleryPage() {
                       <div className="relative w-full h-72 rounded-none border border-slate-100 shadow-xl shadow-slate-200/40 overflow-hidden transition-all duration-500">
                         <div className="absolute inset-0 bg-slate-100">
                           <Image
-                            src={
-                              item.image?.startsWith('http')
-                                ? item.image
-                                : `${API_URL}${item.image}`
-                            }
+                            src={resolveMediaUrl(item.image)}
                             alt={item.title}
                             fill
                             className="object-cover transition-transform duration-700 ease-out group-hover:scale-110"
@@ -299,11 +296,7 @@ export default function GalleryPage() {
             {/* Image */}
             <div className="relative w-full h-full flex items-center justify-center">
               <Image
-                src={
-                  galleryItems[selectedImage].image?.startsWith('http')
-                    ? galleryItems[selectedImage].image
-                    : `${API_URL}${galleryItems[selectedImage].image}`
-                }
+                src={resolveMediaUrl(galleryItems[selectedImage]?.image)}
                 alt={galleryItems[selectedImage].title || "Gallery Image"}
                 fill
                 className="object-contain"

@@ -6,6 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl as resolveSharedMediaUrl } from "@/lib/media";
 import useAuth from "@/hooks/useAuth";
 
 import {
@@ -172,13 +173,8 @@ const cleanText = (value: unknown) => {
   return "";
 };
 
-const resolveMediaUrl = (value: unknown) => {
-  const v = cleanText(value);
-  if (!v) return "";
-  if (v.startsWith("http://") || v.startsWith("https://")) return v;
-  if (v.startsWith("/")) return `${API_URL}${v}`;
-  return `${API_URL}/${v}`;
-};
+const resolveMediaUrl = (value: unknown) =>
+  resolveSharedMediaUrl(cleanText(value), "");
 
 const withCacheBuster = (url: string, key: unknown) => {
   if (!url) return "";

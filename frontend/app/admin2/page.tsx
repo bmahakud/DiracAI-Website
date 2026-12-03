@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { createFilePreviewUrl, resolveMediaPreview, resolveMediaUrl } from "@/lib/media";
 import { useState, useRef, useEffect } from "react";
 import "react-easy-crop/react-easy-crop.css";
 // import Cropper, { Area } from "react-easy-crop"
@@ -383,13 +384,9 @@ const TeamModal = ({
         if (!member.image) {
           setImagePreview("");
         } else if (typeof member.image === "string") {
-          if (member.image.startsWith("http")) {
-            setImagePreview(member.image);
-          } else {
-            setImagePreview(`${API_URL}${member.image}`);
-          }
+          setImagePreview(resolveMediaUrl(member.image, ""));
         } else {
-          setImagePreview(URL.createObjectURL(member.image));
+          setImagePreview(resolveMediaPreview(member.image, "").url);
         }
       } else {
         setLocalMember({
@@ -3659,7 +3656,7 @@ export default function AdminDashboard() {
                             Current cover image:
                           </p>
                           <img
-                            src={`${API_URL}${localProduct.cover}`}
+                            src={resolveMediaUrl(localProduct.cover)}
                             alt="Cover preview"
                             className="w-32 h-32 object-cover rounded-lg mt-1"
                           />
@@ -3698,7 +3695,7 @@ export default function AdminDashboard() {
                         >
                           <div className="aspect-square bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden">
                             <img
-                              src={`${API_URL}${image.image}`}
+                              src={resolveMediaUrl(image.image)}
                               alt={`Existing gallery ${index + 1}`}
                               className="w-full h-full object-cover"
                             />
@@ -4323,13 +4320,10 @@ export default function AdminDashboard() {
                             <td className="p-2 md:p-3">
                               <div className="relative w-10 h-10">
                                 <Image
-                                  src={
-                                    typeof member.image === "string" && member.image
-                                      ? member.image.startsWith("http")
-                                        ? member.image
-                                        : `${API_URL}${member.image}`
-                                      : "/default-avatar.png"
-                                  }
+                                  src={resolveMediaUrl(
+                                    typeof member.image === "string" ? member.image : null,
+                                    "/default-avatar.png"
+                                  )}
                                   alt={member.name}
                                   fill
                                   className="rounded-full object-cover"
@@ -4414,13 +4408,10 @@ export default function AdminDashboard() {
                             <div className="flex items-start gap-3">
                               <div className="relative w-12 h-12 flex-shrink-0">
                                 <Image
-                                  src={
-                                    typeof member.image === "string" && member.image
-                                      ? member.image.startsWith("http")
-                                        ? member.image
-                                        : `${API_URL}${member.image}`
-                                      : "/default-avatar.png"
-                                  }
+                                  src={resolveMediaUrl(
+                                    typeof member.image === "string" ? member.image : null,
+                                    "/default-avatar.png"
+                                  )}
                                   alt={member.name}
                                   fill
                                   className="rounded-full object-cover"
@@ -4601,13 +4592,7 @@ export default function AdminDashboard() {
                       {/* Project Header with Image */}
                       <div className="relative h-48">
                         <Image
-                          src={
-                            project.image?.startsWith("http")
-                              ? project.image
-                              : project.image
-                              ? `${API_URL}${project.image}`
-                              : "/placeholder-project.png"
-                          }
+                          src={resolveMediaUrl(project.image)}
                           alt={project.title}
                           fill
                           className="object-cover group-hover:scale-105 transition-transform duration-300"
@@ -4899,13 +4884,7 @@ export default function AdminDashboard() {
                       {/* Product Header with Image */}
                       <div className="relative h-48">
                         <Image
-                          src={
-                            product.cover?.startsWith("http")
-                              ? product.cover
-                              : product.cover
-                              ? `${API_URL}${product.cover}`
-                              : "/placeholder-product.png"
-                          }
+                          src={resolveMediaUrl(product.cover)}
                           alt={product.name}
                           fill
                           className="object-cover group-hover:scale-105 transition-transform duration-300"
@@ -5196,15 +5175,13 @@ export default function AdminDashboard() {
 
                     const getCurrentImageUrl = () => {
                       if (isEditing && isFile(editedGallery?.image)) {
-                        return URL.createObjectURL(editedGallery.image);
+                        return createFilePreviewUrl(editedGallery.image);
                       }
                       if (typeof item.image === "string" && item.image) {
-                        return item.image.startsWith("http")
-                          ? item.image
-                          : `${API_URL}${item.image}`;
+                        return resolveMediaUrl(item.image);
                       }
                       if (isFile(item.image)) {
-                        return URL.createObjectURL(item.image);
+                        return createFilePreviewUrl(item.image);
                       }
                       return "/placeholder.svg";
                     };

@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/media";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -48,19 +49,8 @@ const cleanText = (value: unknown): string => {
   return "";
 };
 
-const resolveAttachmentUrl = (rawUrl?: string | null): string => {
-  if (!rawUrl) return "";
-  const cleaned = String(rawUrl).trim();
-  if (
-    cleaned.startsWith("http://") ||
-    cleaned.startsWith("https://") ||
-    cleaned.startsWith("blob:") ||
-    cleaned.startsWith("data:")
-  ) {
-    return cleaned;
-  }
-  return `${API_URL}${cleaned.startsWith("/") ? "" : "/"}${cleaned}`;
-};
+const resolveAttachmentUrl = (rawUrl?: string | null): string =>
+  resolveMediaUrl(rawUrl, "");
 
 const identityKeys = (value: any): string[] => {
   const out: string[] = [];
