@@ -25,11 +25,14 @@ import Link from "next/link";
 
 interface LeaveRequest {
   id: string;
-  leave_type: "sick" | "casual" | "earned" | "other";
+  leave_type: "paid" | "unpaid";
   start_date: string;
   end_date: string;
+  session: "full_day" | "first_half" | "second_half";
   days_count?: number;
   total_days?: number;
+  paid_days?: number | string;
+  unpaid_days?: number | string;
   reason: string;
   status: "pending" | "approved" | "rejected";
   created_at: string;
@@ -106,7 +109,18 @@ export default function LeaveDetailPage() {
         });
         if (balRes.ok) {
           const balances = await balRes.json();
-          setLeaveBalances(balances);
+          if (Array.isArray(balances)) {
+            setLeaveBalances(balances);
+          } else {
+            setLeaveBalances([
+              {
+                type: "Paid Leave",
+                total: Number(balances.total ?? 0),
+                used: Number(balances.used ?? 0),
+                remaining: Number(balances.remaining ?? 0),
+              },
+            ]);
+          }
         }
       } catch (error) {
         console.error("Error fetching leave:", error);
@@ -196,11 +210,9 @@ export default function LeaveDetailPage() {
     );
   }
 
-  const leaveTypeLabel = {
-    sick: "Sick Leave",
-    casual: "Casual Leave",
-    earned: "Earned Leave",
-    other: "Other Leave",
+  const leaveTypeLabel: Record<"paid" | "unpaid", string> = {
+    paid: "Paid Leave",
+    unpaid: "Unpaid Leave",
   };
 
   return (
@@ -230,13 +242,12 @@ export default function LeaveDetailPage() {
       <div className="container mx-auto px-4 py-8 max-w-4xl">
         {/* Status Alert */}
         <div
-          className={`mb-6 p-4 rounded-lg flex items-start gap-3 ${
-            leave.status === "approved"
+          className={`mb-6 p-4 rounded-lg flex items-start gap-3 ${leave.status === "approved"
               ? "bg-green-50 border border-green-200"
               : leave.status === "rejected"
-              ? "bg-red-50 border border-red-200"
-              : "bg-yellow-50 border border-yellow-200"
-          }`}
+                ? "bg-red-50 border border-red-200"
+                : "bg-yellow-50 border border-yellow-200"
+            }`}
         >
           {leave.status === "approved" ? (
             <CheckCircle className="w-5 h-5 text-green-600 mt-1 flex-shrink-0" />
@@ -254,13 +265,12 @@ export default function LeaveDetailPage() {
             )}
           </div>
           <Badge
-            className={`${
-              leave.status === "approved"
+            className={`${leave.status === "approved"
                 ? "bg-green-500"
                 : leave.status === "rejected"
-                ? "bg-red-500"
-                : "bg-yellow-500"
-            }`}
+                  ? "bg-red-500"
+                  : "bg-yellow-500"
+              }`}
           >
             {leave.status}
           </Badge>
@@ -350,9 +360,8 @@ export default function LeaveDetailPage() {
                         <div
                           className="bg-green-500 h-2 rounded-full"
                           style={{
-                            width: `${
-                              ((balance.total - balance.used) / balance.total) * 100
-                            }%`,
+                            width: `${((balance.total - balance.used) / balance.total) * 100
+                              }%`,
                           }}
                         ></div>
                       </div>
@@ -388,11 +397,10 @@ export default function LeaveDetailPage() {
                 <div className="flex gap-4">
                   <div className="flex flex-col items-center">
                     <div
-                      className={`w-3 h-3 rounded-full ${
-                        leave.status === "approved"
+                      className={`w-3 h-3 rounded-full ${leave.status === "approved"
                           ? "bg-green-500"
                           : "bg-red-500"
-                      }`}
+                        }`}
                     ></div>
                   </div>
                   <div>

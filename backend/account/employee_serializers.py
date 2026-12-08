@@ -994,10 +994,16 @@ from account.employee_models import (
     PrivateProjectAttachment,
 )
 
+
 class LeaveRequestSerializer(serializers.ModelSerializer):
-    employee_id = serializers.CharField(source='employee.employee_id', read_only=True)
+    employee_id = serializers.CharField(
+        source='employee.employee_id',
+        read_only=True
+    )
     employee_name = serializers.SerializerMethodField()
     total_days = serializers.SerializerMethodField()
+    paid_days = serializers.DecimalField(max_digits=5,decimal_places=1,read_only=True)
+    unpaid_days = serializers.DecimalField(max_digits=5,decimal_places=1,read_only=True)
 
     class Meta:
         model = LeaveRequest
@@ -1006,15 +1012,19 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
             'employee',
             'employee_id',
             'employee_name',
+            'leave_type',
             'start_date',
             'end_date',
+            'session',
             'total_days',
+            'paid_days',
+            'unpaid_days',
             'reason',
             'status',
             'created_at',
             'updated_at',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'paid_days', 'unpaid_days']
 
     def get_employee_name(self, obj):
         first = getattr(obj.employee.user, 'firstname', '') or ''
@@ -1025,13 +1035,52 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
     def get_total_days(self, obj):
         start = getattr(obj, 'start_date', None)
         end = getattr(obj, 'end_date', None)
+
         if not start or not end:
             return None
+
         try:
             delta = (end - start).days + 1
+
+            if delta <= 0:
+                return None
+
+            if delta == 1 and obj.session in ['first_half', 'second_half']:
+                return 0.5
+
+            return delta
+
         except Exception:
             return None
-        return delta if delta >= 0 else None
+
+    def validate(self, attrs):
+        start_date = attrs.get(
+            'start_date',
+            getattr(self.instance, 'start_date', None)
+        )
+        end_date = attrs.get(
+            'end_date',
+            getattr(self.instance, 'end_date', None)
+        )
+        session = attrs.get(
+            'session',
+            getattr(self.instance, 'session', 'full_day')
+        )
+
+        if start_date and end_date and end_date < start_date:
+            raise serializers.ValidationError({
+                'end_date': 'End date cannot be before start date.'
+            })
+
+        if (
+            session in ['first_half', 'second_half']
+            and start_date != end_date
+        ):
+            raise serializers.ValidationError({
+                'session': 'Half-day leave can only be requested for one date.'
+            })
+
+        return attrs
 
 
 class OvertimeRequestSerializer(serializers.ModelSerializer):
@@ -1541,7 +1590,7 @@ class EmployeeTicketDetailSerializer(serializers.ModelSerializer):
     assigned_by = serializers.SerializerMethodField()
     created_by = serializers.SerializerMethodField()
     project = serializers.SerializerMethodField()
-    project_assignments = serializers.SerializerMethodField()   
+    project_assignments = serializers.SerializerMethodField()
 
     employee = serializers.PrimaryKeyRelatedField(
         queryset=EmployeeProfile.objects.all(),
@@ -1549,7 +1598,7 @@ class EmployeeTicketDetailSerializer(serializers.ModelSerializer):
         allow_null=True,
     )
 
-    project_id = serializers.IntegerField(   
+    project_id = serializers.IntegerField(
         required=False,
         allow_null=True,
         write_only=True,
@@ -2617,7 +2666,7 @@ class PrivateProjectPlanSerializer(serializers.ModelSerializer):
             )
 
         return instance
-    
+
 class CurrentProjectDailyUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = CurrentProjectDailyUpdate

@@ -34,7 +34,7 @@ class EmployeeProfile(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='inactive')
     private_project = models.ForeignKey('account.Project', on_delete=models.SET_NULL, null=True, blank=True, related_name='employees')
     linkedin_url = models.URLField(max_length=500, blank=True, null=True)
-    
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -168,10 +168,41 @@ class LeaveRequest(models.Model):
         ('rejected', 'Rejected'),
         ('cancelled', 'Cancelled'),
     ]
+    SESSION_CHOICES = [
+        ('full_day', 'Full Day'),
+        ('first_half', 'First Half'),
+        ('second_half', 'Second Half'),
+    ]
+    LEAVE_TYPE_CHOICES = [
+        ('paid', 'Paid Leave'),
+        ('unpaid', 'Unpaid Leave'),
+    ]
 
     employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name='leave_requests')
     start_date = models.DateField()
     end_date = models.DateField()
+
+    session = models.CharField(
+        max_length=20,
+        choices=SESSION_CHOICES,
+        default='full_day'
+    )
+    leave_type = models.CharField(
+        max_length=10,
+        choices=LEAVE_TYPE_CHOICES,
+        default='paid'
+    )
+    paid_days = models.DecimalField(
+        max_digits=5,
+        decimal_places=1,
+        default=0
+    )
+    unpaid_days = models.DecimalField(
+        max_digits=5,
+        decimal_places=1,
+        default=0
+    )
+
     reason = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -180,6 +211,33 @@ class LeaveRequest(models.Model):
     class Meta:
         ordering = ['-created_at']
 
+class LeaveYearAllocation(models.Model):
+    leave_request = models.ForeignKey(
+        LeaveRequest,
+        on_delete=models.CASCADE,
+        related_name='year_allocations'
+    )
+
+    year = models.PositiveIntegerField()
+
+    paid_days = models.DecimalField(
+        max_digits=5,
+        decimal_places=1,
+        default=0
+    )
+
+    unpaid_days = models.DecimalField(
+        max_digits=5,
+        decimal_places=1,
+        default=0
+    )
+
+    class Meta:
+        unique_together = ('leave_request', 'year')
+        ordering = ['year']
+
+    def __str__(self):
+        return f"Leave {self.leave_request_id} - {self.year}"
 
 class OvertimeRequest(models.Model):
     STATUS_CHOICES = [

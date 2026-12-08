@@ -1,7 +1,6 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
-import { createFilePreviewUrl, resolveMediaPreview, resolveMediaUrl as resolveSharedMediaUrl } from "@/lib/media";
 import { useState, useRef, useEffect, useMemo, Suspense } from "react";
 import "react-easy-crop/react-easy-crop.css";
 import Cropper, { Area } from "react-easy-crop";
@@ -72,13 +71,14 @@ import {
   ZoomIn,
   Loader2,
   Ticket,
-} 
-from "lucide-react";
+}
+  from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -135,15 +135,12 @@ interface Employee {
   email?: string;
   phone?: string;
   is_active?: boolean;
-  account_is_active?: boolean;
-  joining_date?: string | null;
   private_project?: any;
   private_project_id?: string | number | null;
   private_project_title?: string;
   employee_id: string;         // unique ID (e.g., DI10001)
   name: string;
   designation: string;         // from dropdown list
-  department?: string;
   profile_pic: string | File | null;
   location: string;
   employment_type: string;     // e.g., Full-time, Intern
@@ -151,7 +148,7 @@ interface Employee {
   documents: string | File | null;
   joining_documents: string | File | null;
   documents_submitted_to_admin: string | File | null;
-  status: "active" | "inactive" | "on_leave";
+  status: "active" | "inactive";
   linkedin_url?: string;
   created_at: string;
   updated_at: string;
@@ -171,8 +168,13 @@ const cleanText = (value: unknown) => {
   return "";
 };
 
-const resolveMediaUrl = (value: unknown) =>
-  resolveSharedMediaUrl(cleanText(value), "");
+const resolveMediaUrl = (value: unknown) => {
+  const v = cleanText(value);
+  if (!v) return "";
+  if (v.startsWith("http://") || v.startsWith("https://")) return v;
+  if (v.startsWith("/")) return `${API_URL}${v}`;
+  return `${API_URL}/${v}`;
+};
 
 const withCacheBuster = (url: string, key: unknown) => {
   if (!url) return "";
@@ -420,16 +422,20 @@ interface LeaveRequest {
   id: number;
   employee: number;
   employee_name?: string;
-  leave_type: 'sick' | 'casual' | 'earned' | 'other';
+  leave_type: 'paid' | 'unpaid';
   start_date: string;
   end_date: string;
+  session: 'full_day' | 'first_half' | 'second_half';
   days_count?: number;
   total_days?: number;
+  paid_days?: number | string;
+  unpaid_days?: number | string;
   reason: string;
   status: 'pending' | 'approved' | 'rejected';
   rejection_reason?: string;
   documents?: string;
   created_at: string;
+  updated_at?: string;
 }
 
 // Overtime Request Interface
@@ -714,9 +720,13 @@ const TeamModal = ({
         if (!member.image) {
           setImagePreview("");
         } else if (typeof member.image === "string") {
-          setImagePreview(resolveMediaUrl(member.image));
+          if (member.image.startsWith("http")) {
+            setImagePreview(member.image);
+          } else {
+            setImagePreview(`${API_URL}${member.image}`);
+          }
         } else {
-          setImagePreview(resolveMediaPreview(member.image, "").url);
+          setImagePreview(URL.createObjectURL(member.image));
         }
       } else {
         setLocalMember({
@@ -1640,9 +1650,13 @@ const ServiceModal = ({
                   <div className="mt-2">
                     <p className="text-xs text-muted-foreground mb-1">Current image (leave input empty to keep):</p>
                     <img
-                      src={resolveSharedMediaUrl(
-                        typeof service.image === "string" ? service.image : null
-                      )}
+                      src={
+                        typeof service.image === "string" && service.image
+                          ? service.image.startsWith("http")
+                            ? service.image
+                            : `${API_URL}${service.image}`
+                          : "/placeholder-service.png"
+                      }
                       alt="Service preview"
                       className="w-60 h-32 object-cover rounded-lg border border-border/50 mt-1"
                     />
@@ -1674,7 +1688,11 @@ const ServiceModal = ({
                 {typeof localService.pdf_booklet === "string" && localService.pdf_booklet && (
                   <div className="mt-2 flex items-center gap-2">
                     <a
-                      href={resolveSharedMediaUrl(localService.pdf_booklet, "#")}
+                      href={
+                        localService.pdf_booklet.startsWith("http")
+                          ? localService.pdf_booklet
+                          : `${API_URL}${localService.pdf_booklet}`
+                      }
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-sm font-medium text-blue-600 hover:underline flex items-center"
@@ -1806,8 +1824,12 @@ const ServiceModal = ({
                   const imageValue = uc.image;
                   const previewSrc =
                     imageValue instanceof File
-                      ? createFilePreviewUrl(imageValue, "")
-                      : resolveMediaUrl(imageValue);
+                      ? URL.createObjectURL(imageValue)
+                      : typeof imageValue === "string" && imageValue
+                        ? imageValue.startsWith("http")
+                          ? imageValue
+                          : `${API_URL}${imageValue.startsWith("/") ? "" : "/"}${imageValue}`
+                        : "";
 
                   return (
                     <Card key={index} className="p-4 border border-gray-200">
@@ -2789,11 +2811,12 @@ function AdminDashboardContent() {
 
   const handleTabChange = (tab: string) => {
     setActiveTab(tab);
-    router.push(`/admin1/dashboard?tab=${tab}`, { scroll: false });
+    router.replace(`/admin1/dashboard?tab=${tab}`, { scroll: false });
   };
   const auth = useAuth("admin");
   const [user, setUser] = useState<{ username?: string } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isAdminVerified, setIsAdminVerified] = useState(false);
   const [blogCount, setBlogCount] = useState(0);
   const [blogDraftCount, setBlogDraftCount] = useState(0);
 
@@ -3243,7 +3266,6 @@ function AdminDashboardContent() {
   const [loadingPrivateProjects, setLoadingPrivateProjects] = useState(true);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [loadingEmployees, setLoadingEmployees] = useState(true);
-  const [employeeLoadError, setEmployeeLoadError] = useState("");
   const [isAddEmployeeModalOpen, setIsAddEmployeeModalOpen] = useState(false);
   const [isEditEmployeeModalOpen, setIsEditEmployeeModalOpen] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
@@ -3271,6 +3293,8 @@ function AdminDashboardContent() {
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [leaveSearch, setLeaveSearch] = useState('');
   const [leaveStatusFilter, setLeaveStatusFilter] = useState('all');
+  const [selectedLeaveRequest, setSelectedLeaveRequest] = useState<LeaveRequest | null>(null);
+  const [isLeaveDetailsOpen, setIsLeaveDetailsOpen] = useState(false);
 
   // Overtime Requests State
   const [overtimeRequests, setOvertimeRequests] = useState<OvertimeRequest[]>([]);
@@ -3509,58 +3533,19 @@ function AdminDashboardContent() {
                   ? v.items
                   : [];
 
-        const fetchAllEmployeeProfiles = async () => {
-          if (!cancelled) {
-            setLoadingEmployees(true);
-            setEmployeeLoadError("");
-          }
-          try {
-            const allEmployees: Employee[] = [];
-            let page = 1;
-            while (true) {
-              const response = await auth.authFetch(
-                `${API_URL}/api/employees/?page=${page}&page_size=100`,
-                { method: "GET" }
-              );
-              if (!response.ok) {
-                throw new Error(`Employee list request failed (${response.status})`);
-              }
-              const payload = await response.json();
-              if (payload?.success === false || payload?.error) {
-                throw new Error("The employee list API returned an error.");
-              }
-
-              const results = listify(payload) as Employee[];
-              allEmployees.push(...results);
-              const hasNextPage = Boolean(payload?.next);
-              const expectedCount = Number(payload?.count);
-              const hasUnfetchedRows = Number.isFinite(expectedCount) && allEmployees.length < expectedCount;
-              if (!hasNextPage && !hasUnfetchedRows) break;
-              if (results.length === 0) {
-                throw new Error("Employee pagination ended before all records were retrieved.");
-              }
-              page += 1;
-            }
-
-            if (!cancelled) setEmployees(allEmployees);
-          } catch (error) {
-            console.error("Error fetching employee records:", error);
-            if (!cancelled) {
-              setEmployees([]);
-              setEmployeeLoadError("Employee records could not be loaded.");
-            }
-          } finally {
-            if (!cancelled) setLoadingEmployees(false);
-          }
-        };
-
         let compact: any = null;
 
         try {
           const adminRes = await auth.authFetch(`${API_URL}/api/admin/dashboard/`, { method: "GET" });
           if (adminRes.ok) {
             const adminData = await adminRes.json();
-            if (!cancelled) setUser(adminData.user);
+            if(!adminData?.user){
+              throw new Error("Admin verification failed.");
+            }
+            if (!cancelled){
+              setUser(adminData.user);
+              setIsAdminVerified(true);
+            }
             compact =
               adminData?.dashboard && typeof adminData.dashboard === "object"
                 ? adminData.dashboard
@@ -3570,7 +3555,7 @@ function AdminDashboardContent() {
                     ? adminData
                     : null;
           } else if (adminRes.status === 404) {
-            console.warn("Admin endpoint not found, using fallback");
+            throw new Error("Admin endpoint not found, using fallback");
             if (!cancelled) setUser({ username: "Admin" });
           } else if (adminRes.status === 401 || adminRes.status === 403) {
             if (!cancelled) {
@@ -3583,8 +3568,15 @@ function AdminDashboardContent() {
             throw new Error(`Admin API failed with status: ${adminRes.status}`);
           }
         } catch (adminError) {
-          console.warn("Admin fetch failed:", adminError);
-          if (!cancelled) setUser({ username: "Admin" });
+          console.error("Admin fetch failed:", adminError);
+
+          if (!cancelled) {
+            setUser(null);
+            setLoading(false);
+            router.replace("/login?mode=admin");
+          }
+
+          return;
         }
 
         if (!cancelled) setLoading(false);
@@ -3648,6 +3640,13 @@ function AdminDashboardContent() {
             const arr = listify(compact.testimonials);
             if (!cancelled) setTestimonials(arr);
           }
+          if (!cancelled && compact.employees) {
+            const arr = listify(compact.employees);
+            if (!cancelled) {
+              setEmployees(arr);
+              setLoadingEmployees(false);
+            }
+          }
           if (!cancelled && (compact.leave_requests || compact.leaveRequests)) {
             const raw = compact.leave_requests ?? compact.leaveRequests;
             const arr = listify(raw);
@@ -3686,7 +3685,6 @@ function AdminDashboardContent() {
           }
 
           if (!cancelled) setLoadingProjects(false);
-          await fetchAllEmployeeProfiles();
           return;
         }
 
@@ -3733,6 +3731,7 @@ function AdminDashboardContent() {
           auth.authFetch(`${API_URL}/api/services/`, { method: "GET" }),
           auth.authFetch(`${API_URL}/api/it-solutions/`, { method: "GET" }),
           auth.authFetch(`${API_URL}/api/testimonials/`, { method: "GET" }),
+          auth.authFetch(`${API_URL}/api/employees/?nopaginate=true`, { method: "GET" }),
           auth.authFetch(`${API_URL}/api/leave-requests/`, { method: "GET" }),
           auth.authFetch(`${API_URL}/api/overtime-requests/`, { method: "GET" }),
           auth.authFetch(`${API_URL}/api/employee-documents/`, { method: "GET" }),
@@ -3748,12 +3747,11 @@ function AdminDashboardContent() {
           servicesRes,
           solutionsRes,
           testimonialsRes,
+          employeesRes,
           leaveRes,
           overtimeRes,
           docsRes,
         ] = (await Promise.allSettled(requests)).map((r) => (r.status === "fulfilled" ? r.value : null));
-
-        await fetchAllEmployeeProfiles();
 
         if (!cancelled && teamRes?.ok) {
           const teamData = await teamRes.json().catch(() => []);
@@ -3797,6 +3795,12 @@ function AdminDashboardContent() {
           const testimonialsData = await testimonialsRes.json().catch(() => []);
           if (!cancelled) setTestimonials(Array.isArray(testimonialsData) ? testimonialsData : testimonialsData?.results || []);
         }
+        if (!cancelled && employeesRes?.ok) {
+          const employeesData = await employeesRes.json().catch(() => []);
+          const arr = Array.isArray(employeesData) ? employeesData : employeesData.results || [];
+          if (!cancelled) setEmployees(Array.isArray(arr) ? arr : []);
+        }
+        if (!cancelled) setLoadingEmployees(false);
         if (!cancelled && leaveRes?.ok) {
           const leaveData = await leaveRes.json().catch(() => []);
           if (!cancelled) setLeaveRequests(Array.isArray(leaveData) ? leaveData : leaveData?.results || []);
@@ -4213,8 +4217,8 @@ function AdminDashboardContent() {
   };
 
   const handleViewEmployeeDetails = (employee: Employee) => {
-  router.push(`/admin1/dashboard/employees/${employee.id}`);
-};
+    router.push(`/admin1/dashboard/employees/${employee.id}`);
+  };
 
   const resetEmployeePassword = async (employeeId: string, newPassword: string) => {
     if (!newPassword || newPassword.trim().length < 4) {
@@ -4310,8 +4314,8 @@ function AdminDashboardContent() {
         const assignments = Array.isArray(plan?.assignments)
           ? plan.assignments
           : Array.isArray(plan?.employees)
-          ? plan.employees
-          : [];
+            ? plan.employees
+            : [];
         const ticketAssignments = Array.isArray(plan?.ticket_assignments) ? plan.ticket_assignments : [];
 
         const isAssigned = assignments.some((a: any) => {
@@ -4374,8 +4378,8 @@ function AdminDashboardContent() {
       const pTickets: any[] = Array.isArray(plan?.tickets)
         ? plan.tickets
         : Array.isArray(proj?.tickets)
-        ? proj.tickets
-        : [];
+          ? proj.tickets
+          : [];
       const tAssignments: any[] = Array.isArray(plan?.ticket_assignments) ? plan.ticket_assignments : [];
 
       const empIdStr = String(emp.id);
@@ -6232,11 +6236,14 @@ function AdminDashboardContent() {
     const getPreviewUrl = (img: File | string | undefined | null) => {
       if (!img) return null;
       if (img instanceof File) {
-        return createFilePreviewUrl(img, "") || null;
+        return URL.createObjectURL(img);
       }
       if (typeof img === "string" && img.trim() !== "") {
         const clean = img.split("?")[0];
-        return resolveMediaUrl(clean) || null;
+        if (clean.startsWith("http") || clean.startsWith("blob:") || clean.startsWith("data:")) {
+          return clean;
+        }
+        return `${API_URL}${clean.startsWith("/") ? "" : "/"}${clean}`;
       }
       return null;
     };
@@ -7223,9 +7230,9 @@ function AdminDashboardContent() {
 
                             return (
                               <option
-  key={order}
-  value={order}
->
+                                key={order}
+                                value={order}
+                              >
                                 Position #{order} {isCurrent ? "(Current)" : ""}
                               </option>
                             );
@@ -8107,7 +8114,7 @@ function AdminDashboardContent() {
                             Current cover image:
                           </p>
                           <img
-                            src={resolveSharedMediaUrl(localProduct.cover)}
+                            src={`${API_URL}${localProduct.cover}`}
                             alt="Cover preview"
                             className="w-32 h-32 object-cover rounded-lg mt-1"
                           />
@@ -8146,7 +8153,7 @@ function AdminDashboardContent() {
                           >
                             <div className="aspect-square bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden">
                               <img
-                                src={resolveSharedMediaUrl(image.image)}
+                                src={`${API_URL}${image.image}`}
                                 alt={`Existing gallery ${index + 1}`}
                                 className="w-full h-full object-cover"
                               />
@@ -8450,13 +8457,12 @@ function AdminDashboardContent() {
                   <img
                     src={
                       localTestimonial.image instanceof File
-                        ? createFilePreviewUrl(localTestimonial.image, "/default-avatar.png")
-                        : resolveSharedMediaUrl(
-                            typeof localTestimonial.image === "string"
-                              ? localTestimonial.image
-                              : null,
-                            "/default-avatar.png"
-                          )
+                        ? URL.createObjectURL(localTestimonial.image)
+                        : typeof localTestimonial.image === "string" && localTestimonial.image
+                          ? localTestimonial.image.startsWith("http")
+                            ? localTestimonial.image
+                            : `${API_URL}${localTestimonial.image}`
+                          : "/default-avatar.png"
                     }
                     alt="Profile preview"
                     className="w-full h-full rounded-full object-cover border-4 border-white shadow-lg"
@@ -8799,7 +8805,7 @@ function AdminDashboardContent() {
       const matchesDesignation =
         employeeDesignationFilter === "all" || e.designation === employeeDesignationFilter;
       const matchesStatus =
-        employeeStatusFilter === "all" || lower(e.status) === employeeStatusFilter;
+        employeeStatusFilter === "all" || e.status === employeeStatusFilter;
       return matchesSearch && matchesDesignation && matchesStatus;
     })
     .sort((a, b) => {
@@ -8818,7 +8824,7 @@ function AdminDashboardContent() {
   const activeEmployees = employees.filter((e) => e.status === 'active').length;
   const giServiceActive = gisServices.filter((s) => s.status === 'active').length;
 
-  if (loading) {
+  if (loading || !isAdminVerified) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary"></div>
@@ -8881,9 +8887,6 @@ function AdminDashboardContent() {
                   </p>
                 </div>
               </div>
-              <Link href="/admin1/dashboard/attendance" className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">
-                <Clock className="h-4 w-4" /> Attendance Management
-              </Link>
             </div>
           </motion.div>
 
@@ -9019,17 +9022,17 @@ function AdminDashboardContent() {
                               <div className="text-sm text-gray-700 mb-3 whitespace-pre-wrap bg-white p-3 rounded border border-gray-100">
                                 {inq.message}
                               </div>
-                              
+
                               {inq.admin_reply && (
                                 <div className="mt-3 text-sm text-gray-700 bg-green-50 p-3 rounded border border-green-100">
                                   <p className="text-xs font-bold text-green-800 mb-1">Your Reply (Sent on {new Date(inq.replied_at).toLocaleDateString()}):</p>
                                   <p className="whitespace-pre-wrap">{inq.admin_reply}</p>
                                 </div>
                               )}
-                              
+
                               {!inq.admin_reply && (
-                                <Button 
-                                  size="sm" 
+                                <Button
+                                  size="sm"
                                   variant="outline"
                                   onClick={() => { setSelectedInquiry(inq); setReplyMessage(""); setIsReplyModalOpen(true); }}
                                   className="text-xs h-8 mt-2 text-primary border-primary/20 hover:bg-primary/5"
@@ -9175,10 +9178,13 @@ function AdminDashboardContent() {
                               <td className="p-2 md:p-3">
                                 <div className="relative w-10 h-10">
                                   <Image
-                                    src={resolveSharedMediaUrl(
-                                      typeof member.image === "string" ? member.image : null,
-                                      "/default-avatar.png"
-                                    )}
+                                    src={
+                                      typeof member.image === "string" && member.image
+                                        ? member.image.startsWith("http")
+                                          ? member.image
+                                          : `${API_URL}${member.image}`
+                                        : "/default-avatar.png"
+                                    }
                                     alt={member.name}
                                     fill
                                     className="rounded-full object-cover"
@@ -9262,10 +9268,13 @@ function AdminDashboardContent() {
                               <div className="flex items-start gap-3">
                                 <div className="relative w-12 h-12 flex-shrink-0">
                                   <Image
-                                    src={resolveSharedMediaUrl(
-                                      typeof member.image === "string" ? member.image : null,
-                                      "/default-avatar.png"
-                                    )}
+                                    src={
+                                      typeof member.image === "string" && member.image
+                                        ? member.image.startsWith("http")
+                                          ? member.image
+                                          : `${API_URL}${member.image}`
+                                        : "/default-avatar.png"
+                                    }
                                     alt={member.name}
                                     fill
                                     className="rounded-full object-cover"
@@ -9406,7 +9415,6 @@ function AdminDashboardContent() {
                           <option value="all">All Status</option>
                           <option value="active">Active</option>
                           <option value="inactive">Inactive</option>
-                          <option value="on_leave">On leave</option>
                         </select>
                         <div className="flex items-center gap-2">
                           <Badge variant="outline" className="text-xs">
@@ -9448,10 +9456,6 @@ function AdminDashboardContent() {
                         </p>
                       </CardContent>
                     </Card>
-                  ) : employeeLoadError ? (
-                    <Card className="border border-red-200 bg-red-50 p-5 text-sm text-red-700">
-                      <CardContent className="p-0">{employeeLoadError}</CardContent>
-                    </Card>
                   ) : filteredEmployees.length === 0 ? (
                     <Card className="text-center py-12">
                       <CardContent>
@@ -9475,230 +9479,212 @@ function AdminDashboardContent() {
                   ) : (
                     (() => {
                       const totalEmployeesCount = filteredEmployees.length;
-                    const totalPages = Math.max(1, Math.ceil(totalEmployeesCount / employeePageSize));
-                    const currentPage = Math.min(Math.max(1, employeePage), totalPages);
-                    const paginatedEmployees = filteredEmployees.slice(
-                      (currentPage - 1) * employeePageSize,
-                      currentPage * employeePageSize
-                    );
+                      const totalPages = Math.max(1, Math.ceil(totalEmployeesCount / employeePageSize));
+                      const currentPage = Math.min(Math.max(1, employeePage), totalPages);
+                      const paginatedEmployees = filteredEmployees.slice(
+                        (currentPage - 1) * employeePageSize,
+                        currentPage * employeePageSize
+                      );
 
-                    return (
-                      <Card className="w-full bg-white border-gray-100 shadow-md overflow-hidden">
-                        <CardHeader className="pb-3 border-b">
-                          <div className="flex items-center justify-between">
-                            <CardTitle className="text-sm font-semibold text-gray-700">Employees</CardTitle>
-                            <span className="text-xs text-gray-500">
-                              Total: <span className="font-semibold text-gray-700">{totalEmployeesCount}</span>
-                            </span>
-                          </div>
-                        </CardHeader>
-                        <div className="w-full overflow-x-auto">
-                          <table className="w-full text-left border-collapse table-auto">
-                            <thead className="bg-gradient-to-r from-primary/10 to-blue-500/10 border-b">
-                              <tr>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap w-12">Photo</th>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Name</th>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Employee ID</th>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Email</th>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Department</th>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Phone</th>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Designation</th>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Joining Date</th>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Employment Type</th>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Location</th>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Employee Status</th>
-                                <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Account Status</th>
-                                <th className="text-right px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Actions</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {paginatedEmployees.map((employee) => {
-                                const emailDisplay =
-                                  employee.email ||
-                                  (employee.login_id && employee.login_id.includes("@")
-                                    ? employee.login_id
-                                    : "-");
-                                const phoneDisplay =
-                                  employee.phone ||
-                                  (employee.login_id && !employee.login_id.includes("@")
-                                    ? employee.login_id
-                                    : "-");
-
-                                return (
-                                  <tr key={employee.id} className="border-b hover:bg-blue-50/50 transition-colors">
-                                    <td className="px-3 py-2.5 w-12">
-                                      <div className="relative w-8 h-8 shrink-0">
-                                        {employee.profile_pic ? (
-                                          <img
-                                            src={
-                                              withCacheBuster(
-                                                resolveMediaUrl(employee.profile_pic) || "/default-avatar.png",
-                                                employee.updated_at || employee.id
-                                              )
-                                            }
-                                            alt={employee.name}
-                                            className="w-8 h-8 rounded-full object-cover"
-                                          />
-                                        ) : (
-                                          <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center">
-                                            <User className="w-4 h-4 text-gray-400" />
-                                          </div>
-                                        )}
-                                      </div>
-                                    </td>
-                                    <td className="px-3 py-2.5">
-                                      <p className="text-xs font-semibold text-gray-900 truncate max-w-[130px] xl:max-w-none" title={employee.name}>
-                                        {employee.name}
-                                      </p>
-                                      {employee.linkedin_url && (
-                                        <a
-                                          href={employee.linkedin_url}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="text-blue-600 hover:text-blue-800 flex items-center gap-1 mt-0.5 text-[11px]"
-                                        >
-                                          <Linkedin className="w-2.5 h-2.5" /> LinkedIn
-                                        </a>
-                                      )}
-                                    </td>
-                                    <td className="px-3 py-2.5 whitespace-nowrap">
-                                      <Badge variant="outline" className="text-[11px] font-mono px-1.5 py-0.5">
-                                        {employee.employee_id}
-                                      </Badge>
-                                    </td>
-                                    <td className="px-3 py-2.5">
-                                      <p className="text-xs text-gray-700 truncate max-w-[160px] 2xl:max-w-none" title={emailDisplay}>
-                                        {emailDisplay}
-                                      </p>
-                                    </td>
-                                    <td className="px-3 py-2.5">
-                                      <p className="text-xs text-gray-700">{employee.department || "-"}</p>
-                                    </td>
-                                    <td className="px-3 py-2.5 whitespace-nowrap">
-                                      <p className="text-xs text-gray-700">{phoneDisplay}</p>
-                                    </td>
-                                    <td className="px-3 py-2.5">
-                                      <Badge variant="outline" className="text-[11px] font-normal truncate max-w-[120px] 2xl:max-w-none px-2 py-0.5" title={employee.designation}>
-                                        {employee.designation}
-                                      </Badge>
-                                    </td>
-                                    <td className="px-3 py-2.5 whitespace-nowrap">
-                                      <p className="text-xs text-gray-700">
-                                        {(employee.joining_date || employee.created_at)
-                                          ? new Date(employee.joining_date || employee.created_at).toLocaleDateString()
-                                          : "-"}
-                                      </p>
-                                    </td>
-                                    <td className="px-3 py-2.5 whitespace-nowrap">
-                                      <p className="text-xs text-gray-700 capitalize">{employee.employment_type || "-"}</p>
-                                    </td>
-                                    <td className="px-3 py-2.5">
-                                      <p className="text-xs text-gray-700 truncate max-w-[100px] 2xl:max-w-none" title={employee.location || "-"}>
-                                        {employee.location || "-"}
-                                      </p>
-                                    </td>
-                                    <td className="px-3 py-2.5 whitespace-nowrap">
-                                      <Badge
-                                        className={`text-[11px] px-2 py-0.5 ${employee.status === "active" ? "bg-green-500 hover:bg-green-600" : "bg-gray-500 hover:bg-gray-600"}`}
-                                      >
-                                        {employee.status}
-                                      </Badge>
-                                    </td>
-                                    <td className="px-3 py-2.5 whitespace-nowrap">
-                                      <Badge className={`text-[11px] px-2 py-0.5 ${employee.account_is_active === true ? "bg-green-500 hover:bg-green-600" : employee.account_is_active === false ? "bg-gray-500 hover:bg-gray-600" : "bg-amber-500 hover:bg-amber-600"}`}>
-                                        {employee.account_is_active === true ? "Active" : employee.account_is_active === false ? "Inactive" : "Unknown"}
-                                      </Badge>
-                                    </td>
-                                    <td className="px-3 py-2.5 whitespace-nowrap text-right">
-                                      <div className="flex justify-end gap-1">
-                                        <Button
-                                          onClick={() => handleViewEmployeeDetails(employee)}
-                                          variant="ghost"
-                                          size="sm"
-                                          className="h-7 w-7 p-0 hover:bg-blue-50 hover:text-blue-600"
-                                          title="View"
-                                        >
-                                          <Eye className="w-3.5 h-3.5" />
-                                        </Button>
-                                        <Button
-                                          onClick={() => handleEditEmployee(employee)}
-                                          variant="ghost"
-                                          size="sm"
-                                          className="h-7 w-7 p-0 hover:bg-amber-50 hover:text-amber-600"
-                                          title="Edit"
-                                        >
-                                          <Edit className="w-3.5 h-3.5" />
-                                        </Button>
-                                        <Button
-                                          onClick={() => deleteEmployee(employee.id)}
-                                          variant="ghost"
-                                          size="sm"
-                                          className="h-7 w-7 p-0 text-red-600 hover:bg-red-50"
-                                          title="Delete"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </Button>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-
-                        {/* Pagination Footer */}
-                        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 border-t border-gray-100 bg-gray-50/50">
-                          <p className="text-xs text-gray-500">
-                            Showing{" "}
-                            <span className="font-semibold text-gray-700">
-                              {totalEmployeesCount === 0 ? 0 : (currentPage - 1) * employeePageSize + 1}
-                            </span>{" "}
-                            to{" "}
-                            <span className="font-semibold text-gray-700">
-                              {Math.min(currentPage * employeePageSize, totalEmployeesCount)}
-                            </span>{" "}
-                            of{" "}
-                            <span className="font-semibold text-gray-700">
-                              {totalEmployeesCount}
-                            </span>{" "}
-                            employees
-                          </p>
-
-                          <div className="flex items-center gap-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={currentPage <= 1}
-                              onClick={() => setEmployeePage((p) => Math.max(1, p - 1))}
-                              className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
-                            >
-                              <ChevronLeft className="w-3.5 h-3.5 mr-1" />
-                              Previous
-                            </Button>
-
-                            <div className="flex items-center px-3 py-1 text-xs font-medium text-gray-700 bg-white border border-gray-200 rounded-md">
-                              <span>
-                                Page {currentPage} of {totalPages}
+                      return (
+                        <Card className="w-full bg-white border-gray-100 shadow-md overflow-hidden">
+                          <CardHeader className="pb-3 border-b">
+                            <div className="flex items-center justify-between">
+                              <CardTitle className="text-sm font-semibold text-gray-700">Employees</CardTitle>
+                              <span className="text-xs text-gray-500">
+                                Total: <span className="font-semibold text-gray-700">{totalEmployeesCount}</span>
                               </span>
                             </div>
+                          </CardHeader>
+                          <div className="w-full overflow-x-auto">
+                            <table className="w-full text-left border-collapse table-auto">
+                              <thead className="bg-gradient-to-r from-primary/10 to-blue-500/10 border-b">
+                                <tr>
+                                  <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap w-12">Photo</th>
+                                  <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Name</th>
+                                  <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Employee ID</th>
+                                  <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Email</th>
+                                  <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Phone</th>
+                                  <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Designation</th>
+                                  <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Employment Type</th>
+                                  <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Location</th>
+                                  <th className="text-left px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Status</th>
+                                  <th className="text-right px-3 py-2.5 text-xs font-semibold whitespace-nowrap">Actions</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {paginatedEmployees.map((employee) => {
+                                  const emailDisplay =
+                                    employee.email ||
+                                    (employee.login_id && employee.login_id.includes("@")
+                                      ? employee.login_id
+                                      : "-");
+                                  const phoneDisplay =
+                                    employee.phone ||
+                                    (employee.login_id && !employee.login_id.includes("@")
+                                      ? employee.login_id
+                                      : "-");
 
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={currentPage >= totalPages}
-                              onClick={() => setEmployeePage((p) => Math.min(totalPages, p + 1))}
-                              className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
-                            >
-                              Next
-                              <ChevronRight className="w-3.5 h-3.5 ml-1" />
-                            </Button>
+                                  return (
+                                    <tr key={employee.id} className="border-b hover:bg-blue-50/50 transition-colors">
+                                      <td className="px-3 py-2.5 w-12">
+                                        <div className="relative w-8 h-8 shrink-0">
+                                          {employee.profile_pic ? (
+                                            <img
+                                              src={
+                                                withCacheBuster(
+                                                  resolveMediaUrl(employee.profile_pic) || "/default-avatar.png",
+                                                  employee.updated_at || employee.id
+                                                )
+                                              }
+                                              alt={employee.name}
+                                              className="w-8 h-8 rounded-full object-cover"
+                                            />
+                                          ) : (
+                                            <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center">
+                                              <User className="w-4 h-4 text-gray-400" />
+                                            </div>
+                                          )}
+                                        </div>
+                                      </td>
+                                      <td className="px-3 py-2.5">
+                                        <p className="text-xs font-semibold text-gray-900 truncate max-w-[130px] xl:max-w-none" title={employee.name}>
+                                          {employee.name}
+                                        </p>
+                                        {employee.linkedin_url && (
+                                          <a
+                                            href={employee.linkedin_url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="text-blue-600 hover:text-blue-800 flex items-center gap-1 mt-0.5 text-[11px]"
+                                          >
+                                            <Linkedin className="w-2.5 h-2.5" /> LinkedIn
+                                          </a>
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-2.5 whitespace-nowrap">
+                                        <Badge variant="outline" className="text-[11px] font-mono px-1.5 py-0.5">
+                                          {employee.employee_id}
+                                        </Badge>
+                                      </td>
+                                      <td className="px-3 py-2.5">
+                                        <p className="text-xs text-gray-700 truncate max-w-[160px] 2xl:max-w-none" title={emailDisplay}>
+                                          {emailDisplay}
+                                        </p>
+                                      </td>
+                                      <td className="px-3 py-2.5 whitespace-nowrap">
+                                        <p className="text-xs text-gray-700">{phoneDisplay}</p>
+                                      </td>
+                                      <td className="px-3 py-2.5">
+                                        <Badge variant="outline" className="text-[11px] font-normal truncate max-w-[120px] 2xl:max-w-none px-2 py-0.5" title={employee.designation}>
+                                          {employee.designation}
+                                        </Badge>
+                                      </td>
+                                      <td className="px-3 py-2.5 whitespace-nowrap">
+                                        <p className="text-xs text-gray-700 capitalize">{employee.employment_type || "-"}</p>
+                                      </td>
+                                      <td className="px-3 py-2.5">
+                                        <p className="text-xs text-gray-700 truncate max-w-[100px] 2xl:max-w-none" title={employee.location || "-"}>
+                                          {employee.location || "-"}
+                                        </p>
+                                      </td>
+                                      <td className="px-3 py-2.5 whitespace-nowrap">
+                                        <Badge
+                                          className={`text-[11px] px-2 py-0.5 ${employee.status === "active" ? "bg-green-500 hover:bg-green-600" : "bg-gray-500 hover:bg-gray-600"}`}
+                                        >
+                                          {employee.status}
+                                        </Badge>
+                                      </td>
+                                      <td className="px-3 py-2.5 whitespace-nowrap text-right">
+                                        <div className="flex justify-end gap-1">
+                                          <Button
+                                            onClick={() => handleViewEmployeeDetails(employee)}
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 w-7 p-0 hover:bg-blue-50 hover:text-blue-600"
+                                            title="View"
+                                          >
+                                            <Eye className="w-3.5 h-3.5" />
+                                          </Button>
+                                          <Button
+                                            onClick={() => handleEditEmployee(employee)}
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 w-7 p-0 hover:bg-amber-50 hover:text-amber-600"
+                                            title="Edit"
+                                          >
+                                            <Edit className="w-3.5 h-3.5" />
+                                          </Button>
+                                          <Button
+                                            onClick={() => deleteEmployee(employee.id)}
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 w-7 p-0 text-red-600 hover:bg-red-50"
+                                            title="Delete"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </Button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
                           </div>
-                        </div>
-                      </Card>
-                    );
-                  })()
-                )}
+
+                          {/* Pagination Footer */}
+                          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 border-t border-gray-100 bg-gray-50/50">
+                            <p className="text-xs text-gray-500">
+                              Showing{" "}
+                              <span className="font-semibold text-gray-700">
+                                {totalEmployeesCount === 0 ? 0 : (currentPage - 1) * employeePageSize + 1}
+                              </span>{" "}
+                              to{" "}
+                              <span className="font-semibold text-gray-700">
+                                {Math.min(currentPage * employeePageSize, totalEmployeesCount)}
+                              </span>{" "}
+                              of{" "}
+                              <span className="font-semibold text-gray-700">
+                                {totalEmployeesCount}
+                              </span>{" "}
+                              employees
+                            </p>
+
+                            <div className="flex items-center gap-2">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={currentPage <= 1}
+                                onClick={() => setEmployeePage((p) => Math.max(1, p - 1))}
+                                className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
+                              >
+                                <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                                Previous
+                              </Button>
+
+                              <div className="flex items-center px-3 py-1 text-xs font-medium text-gray-700 bg-white border border-gray-200 rounded-md">
+                                <span>
+                                  Page {currentPage} of {totalPages}
+                                </span>
+                              </div>
+
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={currentPage >= totalPages}
+                                onClick={() => setEmployeePage((p) => Math.min(totalPages, p + 1))}
+                                className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
+                              >
+                                Next
+                                <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                              </Button>
+                            </div>
+                          </div>
+                        </Card>
+                      );
+                    })()
+                  )}
                 </div>
               </TabsContent>
 
@@ -9751,105 +9737,105 @@ function AdminDashboardContent() {
                     </div>
                   </div>
 
-                    {/* PROJECT OVERVIEW */}
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                      <Card className="border-gray-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
-                        <CardContent className="p-5">
-                          <div className="flex items-start justify-between">
-                            <div>
-                              <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Total Projects</p>
-                              <p className="mt-2 text-2xl font-bold text-gray-900">
-                                {loadingPrivateProjects ? (
-                                  <span className="inline-block h-8 w-12 animate-pulse rounded bg-gray-200" />
-                                ) : (
-                                  currentProjectCards.length
-                                )}
-                              </p>
-                              <p className="mt-1 text-xs text-gray-500">
-                                {loadingPrivateProjects ? (
-                                  "Loading..."
-                                ) : (() => {
-                                  const completedCount = currentProjectCards.filter((project) => String(project.status || "").toLowerCase() === "completed").length;
-                                  return completedCount > 0 ? `${completedCount} completed` : "Private projects";
-                                })()}
-                              </p>
-                            </div>
-                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50">
-                              <Activity className="h-5 w-5 text-blue-600" />
-                            </div>
+                  {/* PROJECT OVERVIEW */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    <Card className="border-gray-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+                      <CardContent className="p-5">
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Total Projects</p>
+                            <p className="mt-2 text-2xl font-bold text-gray-900">
+                              {loadingPrivateProjects ? (
+                                <span className="inline-block h-8 w-12 animate-pulse rounded bg-gray-200" />
+                              ) : (
+                                currentProjectCards.length
+                              )}
+                            </p>
+                            <p className="mt-1 text-xs text-gray-500">
+                              {loadingPrivateProjects ? (
+                                "Loading..."
+                              ) : (() => {
+                                const completedCount = currentProjectCards.filter((project) => String(project.status || "").toLowerCase() === "completed").length;
+                                return completedCount > 0 ? `${completedCount} completed` : "Private projects";
+                              })()}
+                            </p>
                           </div>
-                        </CardContent>
-                      </Card>
+                          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50">
+                            <Activity className="h-5 w-5 text-blue-600" />
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
 
-                      <Card className="border-gray-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
-                        <CardContent className="p-5">
-                          <div className="flex items-start justify-between">
-                            <div>
-                              <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Planned</p>
-                              <p className="mt-2 text-2xl font-bold text-gray-900">
-                                {loadingPrivateProjects ? (
-                                  <span className="inline-block h-8 w-12 animate-pulse rounded bg-gray-200" />
-                                ) : (
-                                  currentProjectCards.filter((project) => {
-                                    const status = String(project.status || "").toLowerCase();
-                                    return status === "planned" || status === "pending";
-                                  }).length
-                                )}
-                              </p>
-                              <p className="mt-1 text-xs text-gray-500">Awaiting execution</p>
-                            </div>
-                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50">
-                              <Clock className="h-5 w-5 text-amber-600" />
-                            </div>
+                    <Card className="border-gray-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+                      <CardContent className="p-5">
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Planned</p>
+                            <p className="mt-2 text-2xl font-bold text-gray-900">
+                              {loadingPrivateProjects ? (
+                                <span className="inline-block h-8 w-12 animate-pulse rounded bg-gray-200" />
+                              ) : (
+                                currentProjectCards.filter((project) => {
+                                  const status = String(project.status || "").toLowerCase();
+                                  return status === "planned" || status === "pending";
+                                }).length
+                              )}
+                            </p>
+                            <p className="mt-1 text-xs text-gray-500">Awaiting execution</p>
                           </div>
-                        </CardContent>
-                      </Card>
+                          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50">
+                            <Clock className="h-5 w-5 text-amber-600" />
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
 
-                      <Card className="border-gray-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
-                        <CardContent className="p-5">
-                          <div className="flex items-start justify-between">
-                            <div>
-                              <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Active</p>
-                              <p className="mt-2 text-2xl font-bold text-gray-900">
-                                {loadingPrivateProjects ? (
-                                  <span className="inline-block h-8 w-12 animate-pulse rounded bg-gray-200" />
-                                ) : (
-                                  currentProjectCards.filter((project) => {
-                                    const status = String(project.status || "").toLowerCase();
-                                    return status === "active" || status === "ongoing" || status === "in-progress" || status === "in_progress";
-                                  }).length
-                                )}
-                              </p>
-                              <p className="mt-1 text-xs text-gray-500">Currently in progress</p>
-                            </div>
-                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50">
-                              <Activity className="h-5 w-5 text-emerald-600" />
-                            </div>
+                    <Card className="border-gray-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+                      <CardContent className="p-5">
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Active</p>
+                            <p className="mt-2 text-2xl font-bold text-gray-900">
+                              {loadingPrivateProjects ? (
+                                <span className="inline-block h-8 w-12 animate-pulse rounded bg-gray-200" />
+                              ) : (
+                                currentProjectCards.filter((project) => {
+                                  const status = String(project.status || "").toLowerCase();
+                                  return status === "active" || status === "ongoing" || status === "in-progress" || status === "in_progress";
+                                }).length
+                              )}
+                            </p>
+                            <p className="mt-1 text-xs text-gray-500">Currently in progress</p>
                           </div>
-                        </CardContent>
-                      </Card>
+                          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50">
+                            <Activity className="h-5 w-5 text-emerald-600" />
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
 
-                      <Card className="border-gray-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
-                        <CardContent className="p-5">
-                          <div className="flex items-start justify-between">
-                            <div>
-                              <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Assigned Employees</p>
-                              <p className="mt-2 text-2xl font-bold text-gray-900">
-                                {loadingPrivateProjects ? (
-                                  <span className="inline-block h-8 w-12 animate-pulse rounded bg-gray-200" />
-                                ) : (
-                                  employees.filter((employee) => Boolean(resolveEmployeePrivateProject(employee).projectId)).length
-                                )}
-                              </p>
-                              <p className="mt-1 text-xs text-gray-500">Across all projects</p>
-                            </div>
-                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50">
-                              <Users className="h-5 w-5 text-violet-600" />
-                            </div>
+                    <Card className="border-gray-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+                      <CardContent className="p-5">
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Assigned Employees</p>
+                            <p className="mt-2 text-2xl font-bold text-gray-900">
+                              {loadingPrivateProjects ? (
+                                <span className="inline-block h-8 w-12 animate-pulse rounded bg-gray-200" />
+                              ) : (
+                                employees.filter((employee) => Boolean(resolveEmployeePrivateProject(employee).projectId)).length
+                              )}
+                            </p>
+                            <p className="mt-1 text-xs text-gray-500">Across all projects</p>
                           </div>
-                        </CardContent>
-                      </Card>
-                    </div>
+                          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50">
+                            <Users className="h-5 w-5 text-violet-600" />
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
 
                   {/* PROJECTS */}
                   <Card className="overflow-hidden border-gray-200 bg-white shadow-sm">
@@ -10047,237 +10033,237 @@ function AdminDashboardContent() {
                                     </thead>
                                     <tbody className="divide-y divide-gray-100">
                                       {paginatedProjects.map((card, index) => {
-                                      const rawStatus = String(card.status || "planned").toLowerCase();
-                                      const isActive = rawStatus === "active" || rawStatus === "ongoing" || rawStatus === "in-progress" || rawStatus === "in_progress";
-                                      const isCompleted = rawStatus === "completed";
-                                      const isOnHold = rawStatus === "on-hold" || rawStatus === "on_hold" || rawStatus === "paused";
-                                      const statusLabel = isActive ? "Ongoing" : isCompleted ? "Completed" : isOnHold ? "On Hold" : "Planned";
-                                      const statusClasses = isActive
-                                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                                        : isCompleted
-                                          ? "border-blue-200 bg-blue-50 text-blue-700"
-                                          : isOnHold
-                                            ? "border-amber-200 bg-amber-50 text-amber-700"
-                                            : "border-violet-200 bg-violet-50 text-violet-700";
-                                      const statusDot = isActive ? "bg-emerald-500" : isCompleted ? "bg-blue-500" : isOnHold ? "bg-amber-500" : "bg-violet-500";
-                                      const plan = (privateProjects.find((p) => String(p.id) === String(card.id)) as any)?.plan || privateProjectPlansById[String(card.id)] || {};
-                                      const startDate = plan?.start_date || plan?.startDate || "";
-                                      const endDate = plan?.end_date || plan?.endDate || "";
-                                      const formatDate = (value: string) => {
-                                        if (!value) return "Not set";
-                                        const parsed = new Date(value);
-                                        if (Number.isNaN(parsed.getTime())) return value;
-                                        return parsed.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-                                      };
-                                      const assignedProjectEmployees = employees.filter((employee) => String(resolveEmployeePrivateProject(employee).projectId || "") === String(card.id)).slice(0, 3);
-                                      const projectInitials = card.title.split(" ").filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase() || "PR";
-                                      const avatarGradients = ["from-blue-500 to-cyan-500", "from-violet-500 to-purple-600", "from-emerald-500 to-teal-600", "from-orange-500 to-pink-500"];
-                                      const projectGradient = avatarGradients[index % avatarGradients.length];
+                                        const rawStatus = String(card.status || "planned").toLowerCase();
+                                        const isActive = rawStatus === "active" || rawStatus === "ongoing" || rawStatus === "in-progress" || rawStatus === "in_progress";
+                                        const isCompleted = rawStatus === "completed";
+                                        const isOnHold = rawStatus === "on-hold" || rawStatus === "on_hold" || rawStatus === "paused";
+                                        const statusLabel = isActive ? "Ongoing" : isCompleted ? "Completed" : isOnHold ? "On Hold" : "Planned";
+                                        const statusClasses = isActive
+                                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                          : isCompleted
+                                            ? "border-blue-200 bg-blue-50 text-blue-700"
+                                            : isOnHold
+                                              ? "border-amber-200 bg-amber-50 text-amber-700"
+                                              : "border-violet-200 bg-violet-50 text-violet-700";
+                                        const statusDot = isActive ? "bg-emerald-500" : isCompleted ? "bg-blue-500" : isOnHold ? "bg-amber-500" : "bg-violet-500";
+                                        const plan = (privateProjects.find((p) => String(p.id) === String(card.id)) as any)?.plan || privateProjectPlansById[String(card.id)] || {};
+                                        const startDate = plan?.start_date || plan?.startDate || "";
+                                        const endDate = plan?.end_date || plan?.endDate || "";
+                                        const formatDate = (value: string) => {
+                                          if (!value) return "Not set";
+                                          const parsed = new Date(value);
+                                          if (Number.isNaN(parsed.getTime())) return value;
+                                          return parsed.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+                                        };
+                                        const assignedProjectEmployees = employees.filter((employee) => String(resolveEmployeePrivateProject(employee).projectId || "") === String(card.id)).slice(0, 3);
+                                        const projectInitials = card.title.split(" ").filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase() || "PR";
+                                        const avatarGradients = ["from-blue-500 to-cyan-500", "from-violet-500 to-purple-600", "from-emerald-500 to-teal-600", "from-orange-500 to-pink-500"];
+                                        const projectGradient = avatarGradients[index % avatarGradients.length];
 
-                                      return (
-                                        <tr
-                                          key={card.id}
-                                          className="group cursor-pointer bg-white transition-colors hover:bg-blue-50/40"
-                                          onClick={() => router.push(`/admin1/private-projects/${card.id}/view`)}
-                                        >
-                                          <td className="px-5 py-4">
-                                            <div className="flex items-center gap-3">
-                                              <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${projectGradient} text-xs font-bold text-white shadow-sm`}>
-                                                {projectInitials}
-                                              </div>
-                                              <div className="min-w-0">
-                                                <p className="max-w-[220px] truncate text-sm font-bold text-gray-900" title={card.title}>{card.title}</p>
-                                                <div className="mt-0.5 flex items-center gap-2">
-                                                  <span className="font-mono text-[10px] text-gray-400">#{card.id}</span>
-                                                  <span className="h-1 w-1 rounded-full bg-gray-300" />
-                                                  <span className="text-[10px] text-gray-400">Private Project</span>
+                                        return (
+                                          <tr
+                                            key={card.id}
+                                            className="group cursor-pointer bg-white transition-colors hover:bg-blue-50/40"
+                                            onClick={() => router.push(`/admin1/private-projects/${card.id}/view`)}
+                                          >
+                                            <td className="px-5 py-4">
+                                              <div className="flex items-center gap-3">
+                                                <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${projectGradient} text-xs font-bold text-white shadow-sm`}>
+                                                  {projectInitials}
+                                                </div>
+                                                <div className="min-w-0">
+                                                  <p className="max-w-[220px] truncate text-sm font-bold text-gray-900" title={card.title}>{card.title}</p>
+                                                  <div className="mt-0.5 flex items-center gap-2">
+                                                    <span className="font-mono text-[10px] text-gray-400">#{card.id}</span>
+                                                    <span className="h-1 w-1 rounded-full bg-gray-300" />
+                                                    <span className="text-[10px] text-gray-400">Private Project</span>
+                                                  </div>
                                                 </div>
                                               </div>
-                                            </div>
-                                          </td>
-                                          <td className="px-4 py-4">
-                                            <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] font-semibold ${statusClasses}`}>
-                                              <span className={`h-1.5 w-1.5 rounded-full ${statusDot}`} />
-                                              {statusLabel}
-                                            </span>
-                                          </td>
-                                          <td className="px-4 py-4">
-                                            <div className="flex items-start gap-2">
-                                              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50">
-                                                <Calendar className="h-3.5 w-3.5 text-blue-600" />
+                                            </td>
+                                            <td className="px-4 py-4">
+                                              <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] font-semibold ${statusClasses}`}>
+                                                <span className={`h-1.5 w-1.5 rounded-full ${statusDot}`} />
+                                                {statusLabel}
+                                              </span>
+                                            </td>
+                                            <td className="px-4 py-4">
+                                              <div className="flex items-start gap-2">
+                                                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50">
+                                                  <Calendar className="h-3.5 w-3.5 text-blue-600" />
+                                                </div>
+                                                <div>
+                                                  <p className="text-xs font-medium text-gray-800">{startDate ? formatDate(startDate) : "Start not set"}</p>
+                                                  <p className="mt-0.5 text-[10px] text-gray-400">{endDate ? `Ends ${formatDate(endDate)}` : "No deadline"}</p>
+                                                </div>
                                               </div>
-                                              <div>
-                                                <p className="text-xs font-medium text-gray-800">{startDate ? formatDate(startDate) : "Start not set"}</p>
-                                                <p className="mt-0.5 text-[10px] text-gray-400">{endDate ? `Ends ${formatDate(endDate)}` : "No deadline"}</p>
+                                            </td>
+                                            <td className="px-4 py-4">
+                                              <div className="w-[145px]">
+                                                <div className="mb-1.5 flex items-center justify-between">
+                                                  <span className="text-[10px] font-medium text-gray-400">Completion</span>
+                                                  <span className="text-xs font-bold text-gray-900">{card.completion}%</span>
+                                                </div>
+                                                <div className="h-2 overflow-hidden rounded-full bg-gray-100">
+                                                  <div className={`h-full rounded-full bg-gradient-to-r ${isCompleted ? "from-emerald-400 to-emerald-600" : "from-blue-500 to-violet-600"} transition-all duration-500`} style={{ width: `${Math.min(Math.max(card.completion, 0), 100)}%` }} />
+                                                </div>
                                               </div>
-                                            </div>
-                                          </td>
-                                          <td className="px-4 py-4">
-                                            <div className="w-[145px]">
-                                              <div className="mb-1.5 flex items-center justify-between">
-                                                <span className="text-[10px] font-medium text-gray-400">Completion</span>
-                                                <span className="text-xs font-bold text-gray-900">{card.completion}%</span>
+                                            </td>
+                                            <td className="px-4 py-4">
+                                              <div className="flex items-center">
+                                                <div className="flex -space-x-2">
+                                                  {assignedProjectEmployees.map((employee: any, employeeIndex) => {
+                                                    const imageUrl = typeof employee?.profile_pic === "string" ? resolveMediaUrl(employee.profile_pic) : "";
+                                                    const employeeName = cleanText(employee?.name) || "Employee";
+                                                    const initials = employeeName.split(" ").filter(Boolean).slice(0, 2).map((word: string) => word[0]).join("").toUpperCase();
+                                                    return (
+                                                      <div key={employee?.id || employee?.employee_id || employeeIndex} className="relative h-8 w-8 overflow-hidden rounded-full border-2 border-white bg-gradient-to-br from-slate-300 to-slate-500 shadow-sm" title={employeeName}>
+                                                        {imageUrl ? <img src={imageUrl} alt={employeeName} className="h-full w-full object-cover" /> : <div className="flex h-full w-full items-center justify-center text-[9px] font-bold text-white">{initials || "U"}</div>}
+                                                      </div>
+                                                    );
+                                                  })}
+                                                </div>
+                                                {card.assignedEmployees > 3 && <span className="ml-2 text-[10px] font-semibold text-gray-500">+{card.assignedEmployees - 3}</span>}
+                                                {card.assignedEmployees === 0 && <span className="text-[10px] text-gray-400">No employees</span>}
                                               </div>
-                                              <div className="h-2 overflow-hidden rounded-full bg-gray-100">
-                                                <div className={`h-full rounded-full bg-gradient-to-r ${isCompleted ? "from-emerald-400 to-emerald-600" : "from-blue-500 to-violet-600"} transition-all duration-500`} style={{ width: `${Math.min(Math.max(card.completion, 0), 100)}%` }} />
+                                            </td>
+                                            <td className="px-4 py-4">
+                                              <div className="flex items-center gap-2">
+                                                <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${card.completedAssigned === card.totalAssigned && card.totalAssigned > 0 ? "bg-emerald-50" : "bg-violet-50"}`}>
+                                                  {card.completedAssigned === card.totalAssigned && card.totalAssigned > 0 ? <Check className="h-4 w-4 text-emerald-600" /> : <TrendingUp className="h-4 w-4 text-violet-600" />}
+                                                </div>
+                                                <div>
+                                                  <p className="text-xs font-bold text-gray-900">{card.completedAssigned}/{card.totalAssigned}</p>
+                                                  <p className="text-[10px] text-gray-400">Tasks</p>
+                                                </div>
                                               </div>
-                                            </div>
-                                          </td>
-                                          <td className="px-4 py-4">
-                                            <div className="flex items-center">
-                                              <div className="flex -space-x-2">
-                                                {assignedProjectEmployees.map((employee: any, employeeIndex) => {
-                                                  const imageUrl = typeof employee?.profile_pic === "string" ? resolveMediaUrl(employee.profile_pic) : "";
-                                                  const employeeName = cleanText(employee?.name) || "Employee";
-                                                  const initials = employeeName.split(" ").filter(Boolean).slice(0, 2).map((word: string) => word[0]).join("").toUpperCase();
-                                                  return (
-                                                    <div key={employee?.id || employee?.employee_id || employeeIndex} className="relative h-8 w-8 overflow-hidden rounded-full border-2 border-white bg-gradient-to-br from-slate-300 to-slate-500 shadow-sm" title={employeeName}>
-                                                      {imageUrl ? <img src={imageUrl} alt={employeeName} className="h-full w-full object-cover" /> : <div className="flex h-full w-full items-center justify-center text-[9px] font-bold text-white">{initials || "U"}</div>}
-                                                    </div>
-                                                  );
-                                                })}
-                                              </div>
-                                              {card.assignedEmployees > 3 && <span className="ml-2 text-[10px] font-semibold text-gray-500">+{card.assignedEmployees - 3}</span>}
-                                              {card.assignedEmployees === 0 && <span className="text-[10px] text-gray-400">No employees</span>}
-                                            </div>
-                                          </td>
-                                          <td className="px-4 py-4">
-                                            <div className="flex items-center gap-2">
-                                              <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${card.completedAssigned === card.totalAssigned && card.totalAssigned > 0 ? "bg-emerald-50" : "bg-violet-50"}`}>
-                                                {card.completedAssigned === card.totalAssigned && card.totalAssigned > 0 ? <Check className="h-4 w-4 text-emerald-600" /> : <TrendingUp className="h-4 w-4 text-violet-600" />}
-                                              </div>
-                                              <div>
-                                                <p className="text-xs font-bold text-gray-900">{card.completedAssigned}/{card.totalAssigned}</p>
-                                                <p className="text-[10px] text-gray-400">Tasks</p>
-                                              </div>
-                                            </div>
-                                          </td>
-                                          <td
-                                            className="px-5 py-4"
-                                            onClick={(e) => e.stopPropagation()}
-                                          >
-                                            <div className="flex items-center justify-end gap-2">
-                                              <Button
-                                                size="sm"
-                                                variant="outline"
-                                                className="h-8 border-blue-100 bg-blue-50 px-3 text-[11px] font-medium text-blue-700 hover:border-blue-200 hover:bg-blue-100 hover:text-blue-800"
-                                                title="View project details"
-                                                onClick={() => router.push(`/admin1/private-projects/${card.id}/view`)}
-                                              >
-                                                <Eye className="mr-1.5 h-3.5 w-3.5" />
-                                                View
-                                              </Button>
-                                              <Button
-                                                size="sm"
-                                                variant="outline"
-                                                className="h-8 border-gray-200 bg-white px-3 text-[11px] font-medium text-gray-700 hover:border-violet-200 hover:bg-violet-50 hover:text-violet-700"
-                                                title="Open project for editing"
-                                                onClick={() => router.push(`/admin1/private-projects/${card.id}`)}
-                                              >
-                                                <PenLine className="mr-1.5 h-3.5 w-3.5" />
-                                                Open
-                                              </Button>
-
-                                              <div className="relative" data-project-menu-id={String(card.id)}>
+                                            </td>
+                                            <td
+                                              className="px-5 py-4"
+                                              onClick={(e) => e.stopPropagation()}
+                                            >
+                                              <div className="flex items-center justify-end gap-2">
                                                 <Button
-  type="button"
-  size="icon"
-  variant="outline"
-  className="h-8 w-8 border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900"
-  title="More actions"
-  aria-label="More actions"
-  onClick={(e) => {
-    e.stopPropagation();
-    setOpenProjectMenu((prev) => prev === String(card.id) ? null : String(card.id));
-  }}
->
-  <span
-    aria-hidden="true"
-    className="flex h-full w-full items-center justify-center text-lg font-bold leading-none"
-  >
-    ⋯
-  </span>
-</Button>
+                                                  size="sm"
+                                                  variant="outline"
+                                                  className="h-8 border-blue-100 bg-blue-50 px-3 text-[11px] font-medium text-blue-700 hover:border-blue-200 hover:bg-blue-100 hover:text-blue-800"
+                                                  title="View project details"
+                                                  onClick={() => router.push(`/admin1/private-projects/${card.id}/view`)}
+                                                >
+                                                  <Eye className="mr-1.5 h-3.5 w-3.5" />
+                                                  View
+                                                </Button>
+                                                <Button
+                                                  size="sm"
+                                                  variant="outline"
+                                                  className="h-8 border-gray-200 bg-white px-3 text-[11px] font-medium text-gray-700 hover:border-violet-200 hover:bg-violet-50 hover:text-violet-700"
+                                                  title="Open project for editing"
+                                                  onClick={() => router.push(`/admin1/private-projects/${card.id}`)}
+                                                >
+                                                  <PenLine className="mr-1.5 h-3.5 w-3.5" />
+                                                  Open
+                                                </Button>
 
-                                                {openProjectMenu === String(card.id) && (
-                                                  <div
-                                                    className="absolute right-0 top-10 z-50 w-40 overflow-hidden rounded-lg border border-gray-200 bg-white py-1 shadow-xl"
-                                                    onClick={(e) => e.stopPropagation()}
+                                                <div className="relative" data-project-menu-id={String(card.id)}>
+                                                  <Button
+                                                    type="button"
+                                                    size="icon"
+                                                    variant="outline"
+                                                    className="h-8 w-8 border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900"
+                                                    title="More actions"
+                                                    aria-label="More actions"
+                                                    onClick={(e) => {
+                                                      e.stopPropagation();
+                                                      setOpenProjectMenu((prev) => prev === String(card.id) ? null : String(card.id));
+                                                    }}
                                                   >
-                                                    <button
-                                                      type="button"
-                                                      className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-red-600 transition-colors hover:bg-red-50"
-                                                      onClick={async () => {
-                                                        setOpenProjectMenu(null);
-                                                        await deletePrivateProjectPlan(String(card.id));
-                                                      }}
+                                                    <span
+                                                      aria-hidden="true"
+                                                      className="flex h-full w-full items-center justify-center text-lg font-bold leading-none"
                                                     >
-                                                      <Trash2 className="h-4 w-4" />
-                                                      Delete Project
-                                                    </button>
-                                                  </div>
-                                                )}
+                                                      ⋯
+                                                    </span>
+                                                  </Button>
+
+                                                  {openProjectMenu === String(card.id) && (
+                                                    <div
+                                                      className="absolute right-0 top-10 z-50 w-40 overflow-hidden rounded-lg border border-gray-200 bg-white py-1 shadow-xl"
+                                                      onClick={(e) => e.stopPropagation()}
+                                                    >
+                                                      <button
+                                                        type="button"
+                                                        className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-red-600 transition-colors hover:bg-red-50"
+                                                        onClick={async () => {
+                                                          setOpenProjectMenu(null);
+                                                          await deletePrivateProjectPlan(String(card.id));
+                                                        }}
+                                                      >
+                                                        <Trash2 className="h-4 w-4" />
+                                                        Delete Project
+                                                      </button>
+                                                    </div>
+                                                  )}
+                                                </div>
                                               </div>
-                                            </div>
-                                          </td>
-                                        </tr>
-                                      );
-                                    })}
-                                  </tbody>
-                                </table>
-                              </div>
-
-                              {/* Pagination Footer */}
-                              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 border-t border-gray-100 bg-gray-50/50">
-                                <p className="text-xs text-gray-500">
-                                  Showing{" "}
-                                  <span className="font-semibold text-gray-700">
-                                    {(currentPage - 1) * privateProjectPageSize + 1}
-                                  </span>{" "}
-                                  to{" "}
-                                  <span className="font-semibold text-gray-700">
-                                    {Math.min(currentPage * privateProjectPageSize, totalProjectsCount)}
-                                  </span>{" "}
-                                  of{" "}
-                                  <span className="font-semibold text-gray-700">
-                                    {totalProjectsCount}
-                                  </span>{" "}
-                                  projects
-                                </p>
-
-                                <div className="flex items-center gap-2">
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    disabled={currentPage <= 1}
-                                    onClick={() => setPrivateProjectPage((p) => Math.max(1, p - 1))}
-                                    className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
-                                  >
-                                    <ChevronLeft className="w-3.5 h-3.5 mr-1" />
-                                    Previous
-                                  </Button>
-
-                                  <div className="flex items-center px-3 py-1 text-xs font-medium text-gray-700 bg-white border border-gray-200 rounded-md">
-                                    <span>
-                                      Page {currentPage} of {totalPages}
-                                    </span>
-                                  </div>
-
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    disabled={currentPage >= totalPages}
-                                    onClick={() => setPrivateProjectPage((p) => Math.min(totalPages, p + 1))}
-                                    className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
-                                  >
-                                    Next
-                                    <ChevronRight className="w-3.5 h-3.5 ml-1" />
-                                  </Button>
+                                            </td>
+                                          </tr>
+                                        );
+                                      })}
+                                    </tbody>
+                                  </table>
                                 </div>
-                              </div>
-                            </>
-                          );
-                        })()}
+
+                                {/* Pagination Footer */}
+                                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 border-t border-gray-100 bg-gray-50/50">
+                                  <p className="text-xs text-gray-500">
+                                    Showing{" "}
+                                    <span className="font-semibold text-gray-700">
+                                      {(currentPage - 1) * privateProjectPageSize + 1}
+                                    </span>{" "}
+                                    to{" "}
+                                    <span className="font-semibold text-gray-700">
+                                      {Math.min(currentPage * privateProjectPageSize, totalProjectsCount)}
+                                    </span>{" "}
+                                    of{" "}
+                                    <span className="font-semibold text-gray-700">
+                                      {totalProjectsCount}
+                                    </span>{" "}
+                                    projects
+                                  </p>
+
+                                  <div className="flex items-center gap-2">
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={currentPage <= 1}
+                                      onClick={() => setPrivateProjectPage((p) => Math.max(1, p - 1))}
+                                      className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
+                                    >
+                                      <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                                      Previous
+                                    </Button>
+
+                                    <div className="flex items-center px-3 py-1 text-xs font-medium text-gray-700 bg-white border border-gray-200 rounded-md">
+                                      <span>
+                                        Page {currentPage} of {totalPages}
+                                      </span>
+                                    </div>
+
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={currentPage >= totalPages}
+                                      onClick={() => setPrivateProjectPage((p) => Math.min(totalPages, p + 1))}
+                                      className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
+                                    >
+                                      Next
+                                      <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                                    </Button>
+                                  </div>
+                                </div>
+                              </>
+                            );
+                          })()}
                         </>
                       )}
                     </CardContent>
@@ -10295,11 +10281,11 @@ function AdminDashboardContent() {
                           {loadingPrivateProjects
                             ? "Loading..."
                             : `${employees.filter((e) => {
-                                const count = getEmployeeAllPrivateProjects(e).length;
-                                if (currentProjectAssignmentFilter === "assigned") return count > 0;
-                                if (currentProjectAssignmentFilter === "unassigned") return count === 0;
-                                return true;
-                              }).length} Employees`}
+                              const count = getEmployeeAllPrivateProjects(e).length;
+                              if (currentProjectAssignmentFilter === "assigned") return count > 0;
+                              if (currentProjectAssignmentFilter === "unassigned") return count === 0;
+                              return true;
+                            }).length} Employees`}
                         </Badge>
                       </div>
                     </CardHeader>
@@ -10456,8 +10442,8 @@ function AdminDashboardContent() {
                                     const projectAssignments = Array.isArray(empPlan?.assignments)
                                       ? empPlan.assignments
                                       : Array.isArray(empPlan?.employees)
-                                      ? empPlan.employees
-                                      : [];
+                                        ? empPlan.employees
+                                        : [];
                                     const empAssignment = projectAssignments.find((a: any) => {
                                       const aEmpId = cleanText((a as any)?.employee);
                                       const aEmpCode = cleanText((a as any)?.employee_id).toLowerCase();
@@ -10486,42 +10472,42 @@ function AdminDashboardContent() {
                                       normalizedEmployeeStatus === "ongoing"
                                         ? "Ongoing"
                                         : normalizedEmployeeStatus === "in_progress" || normalizedEmployeeStatus === "in-progress"
-                                        ? "In Progress"
-                                        : normalizedEmployeeStatus === "on_hold" || normalizedEmployeeStatus === "on-hold"
-                                        ? "On Hold"
-                                        : normalizedEmployeeStatus === "completed"
-                                        ? "Completed"
-                                        : normalizedEmployeeStatus === "review"
-                                        ? "Review"
-                                        : normalizedEmployeeStatus === "assigned"
-                                        ? "Assigned"
-                                        : normalizedEmployeeStatus === "unassigned"
-                                        ? "Unassigned"
-                                        : normalizedEmployeeStatus.charAt(0).toUpperCase() + normalizedEmployeeStatus.slice(1);
+                                          ? "In Progress"
+                                          : normalizedEmployeeStatus === "on_hold" || normalizedEmployeeStatus === "on-hold"
+                                            ? "On Hold"
+                                            : normalizedEmployeeStatus === "completed"
+                                              ? "Completed"
+                                              : normalizedEmployeeStatus === "review"
+                                                ? "Review"
+                                                : normalizedEmployeeStatus === "assigned"
+                                                  ? "Assigned"
+                                                  : normalizedEmployeeStatus === "unassigned"
+                                                    ? "Unassigned"
+                                                    : normalizedEmployeeStatus.charAt(0).toUpperCase() + normalizedEmployeeStatus.slice(1);
 
                                     const employeeStatusClasses = isEmpCompleted
                                       ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                                       : isEmpOngoing
-                                      ? "border-blue-200 bg-blue-50 text-blue-700"
-                                      : isEmpReview
-                                      ? "border-violet-200 bg-violet-50 text-violet-700"
-                                      : isEmpOnHold
-                                      ? "border-slate-200 bg-slate-50 text-slate-700"
-                                      : normalizedEmployeeStatus === "assigned"
-                                      ? "border-amber-200 bg-amber-50 text-amber-700"
-                                      : "border-gray-200 bg-gray-50 text-gray-600";
+                                        ? "border-blue-200 bg-blue-50 text-blue-700"
+                                        : isEmpReview
+                                          ? "border-violet-200 bg-violet-50 text-violet-700"
+                                          : isEmpOnHold
+                                            ? "border-slate-200 bg-slate-50 text-slate-700"
+                                            : normalizedEmployeeStatus === "assigned"
+                                              ? "border-amber-200 bg-amber-50 text-amber-700"
+                                              : "border-gray-200 bg-gray-50 text-gray-600";
 
                                     const employeeStatusDot = isEmpCompleted
                                       ? "bg-emerald-500"
                                       : isEmpOngoing
-                                      ? "bg-blue-500"
-                                      : isEmpReview
-                                      ? "bg-violet-500"
-                                      : isEmpOnHold
-                                      ? "bg-slate-400"
-                                      : normalizedEmployeeStatus === "assigned"
-                                      ? "bg-amber-500"
-                                      : "bg-gray-400";
+                                        ? "bg-blue-500"
+                                        : isEmpReview
+                                          ? "bg-violet-500"
+                                          : isEmpOnHold
+                                            ? "bg-slate-400"
+                                            : normalizedEmployeeStatus === "assigned"
+                                              ? "bg-amber-500"
+                                              : "bg-gray-400";
 
                                     return (
                                       <tr
@@ -10901,9 +10887,13 @@ function AdminDashboardContent() {
                         {/* Service Header with Image */}
                         <div className="relative h-48 overflow-hidden rounded-t-lg">
                           <img
-                            src={resolveSharedMediaUrl(
-                              typeof service.image === "string" ? service.image : null
-                            )}
+                            src={
+                              typeof service.image === "string" && service.image
+                                ? service.image.startsWith("http")
+                                  ? service.image
+                                  : `${API_URL}${service.image}`
+                                : "/placeholder-service.png"
+                            }
                             alt={service.title}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
@@ -11092,9 +11082,13 @@ function AdminDashboardContent() {
                         {/* Service Header with Image */}
                         <div className="relative h-48 overflow-hidden rounded-t-lg">
                           <img
-                            src={resolveSharedMediaUrl(
-                              typeof service.image === "string" ? service.image : null
-                            )}
+                            src={
+                              typeof service.image === "string" && service.image
+                                ? service.image.startsWith("http")
+                                  ? service.image
+                                  : `${API_URL}${service.image}`
+                                : "/placeholder-service.png"
+                            }
                             alt={service.title}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
@@ -11307,7 +11301,13 @@ function AdminDashboardContent() {
                         {/* Project Header with Image */}
                         <div className="relative h-48 overflow-hidden rounded-t-lg">
                           <Image
-                            src={resolveSharedMediaUrl(project.image || project.banner_image)}
+                            src={
+                              (project.image || project.banner_image)?.startsWith("http")
+                                ? (project.image || project.banner_image)!
+                                : (project.image || project.banner_image)
+                                  ? `${API_URL}${(project.image || project.banner_image)!.startsWith("/") ? "" : "/"}${(project.image || project.banner_image)}`
+                                  : "/placeholder-project.png"
+                            }
                             alt={project.title}
                             fill
                             className="object-cover group-hover:scale-105 transition-transform duration-300"
@@ -11605,9 +11605,13 @@ function AdminDashboardContent() {
                         {/* Service Header with Image */}
                         <div className="relative h-48 overflow-hidden rounded-t-lg">
                           <img
-                            src={resolveSharedMediaUrl(
-                              typeof service.image === "string" ? service.image : null
-                            )}
+                            src={
+                              typeof service.image === "string" && service.image
+                                ? service.image.startsWith("http")
+                                  ? service.image
+                                  : `${API_URL}${service.image}`
+                                : "/placeholder-service.png"
+                            }
                             alt={service.title}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
@@ -11822,7 +11826,13 @@ function AdminDashboardContent() {
                         {/* Product Header with Image */}
                         <div className="relative h-48 overflow-hidden rounded-t-lg">
                           <Image
-                            src={resolveSharedMediaUrl(product.cover)}
+                            src={
+                              product.cover?.startsWith("http")
+                                ? product.cover
+                                : product.cover
+                                  ? `${API_URL}${product.cover}`
+                                  : "/placeholder-product.png"
+                            }
                             alt={product.name}
                             fill
                             className="object-cover group-hover:scale-105 transition-transform duration-300"
@@ -12024,9 +12034,9 @@ function AdminDashboardContent() {
                 </div>
               </TabsContent>
               {/* EMPLOYEE CERTIFICATES TAB */}
-               <TabsContent value="employee-certificates">
-  <EmployeeCertificates />
-</TabsContent>
+              <TabsContent value="employee-certificates">
+                <EmployeeCertificates />
+              </TabsContent>
 
               {/* CERTIFICATES TAB */}
               <TabsContent value="certificates">
@@ -12071,10 +12081,10 @@ function AdminDashboardContent() {
                       .filter((c) => c.name.toLowerCase().includes(certificateSearch.toLowerCase()))
                       .map((cert) => (
                         <Card key={cert.id} className="overflow-hidden hover:shadow-lg transition-all duration-300">
-                          {resolveMediaUrl(cert.photo) && (
+                          {cert.photo && (
                             <div className="relative h-48 bg-gray-50 border-b border-gray-100">
                               <img
-                                src={resolveMediaUrl(cert.photo)}
+                                src={typeof cert.photo === 'string' ? (cert.photo.startsWith('http') ? cert.photo : `${API_URL}${cert.photo}`) : ''}
                                 alt={cert.name}
                                 className="w-full h-full object-contain p-4"
                               />
@@ -12201,13 +12211,15 @@ function AdminDashboardContent() {
 
                       const getCurrentImageUrl = () => {
                         if (isEditing && isFile(editedGallery?.image)) {
-                          return createFilePreviewUrl(editedGallery.image);
+                          return URL.createObjectURL(editedGallery.image);
                         }
                         if (typeof item.image === "string" && item.image) {
-                          return resolveSharedMediaUrl(item.image);
+                          return item.image.startsWith("http")
+                            ? item.image
+                            : `${API_URL}${item.image}`;
                         }
                         if (isFile(item.image)) {
-                          return createFilePreviewUrl(item.image);
+                          return URL.createObjectURL(item.image);
                         }
                         return "/placeholder.svg";
                       };
@@ -12495,9 +12507,13 @@ function AdminDashboardContent() {
                             <tr key={testimonial.id} className="border-b hover:bg-blue-50/50">
                               <td className="p-3">
                                 <div className="relative w-12 h-12">
-                                  {resolveMediaUrl(testimonial.image) ? (
+                                  {testimonial.image ? (
                                     <img
-                                      src={resolveMediaUrl(testimonial.image)}
+                                      src={
+                                        testimonial.image.startsWith("http")
+                                          ? testimonial.image
+                                          : `${API_URL}${testimonial.image}`
+                                      }
                                       alt={testimonial.name}
                                       className="w-full h-full rounded-full object-cover"
                                     />
@@ -12686,7 +12702,7 @@ function AdminDashboardContent() {
                               <tr key={req.id} className="border-b hover:bg-blue-50/50">
                                 <td className="p-3 text-sm">{req.employee_name || `ID: ${req.employee}`}</td>
                                 <td className="p-3 text-sm capitalize">{req.leave_type}</td>
-                                <td className="p-3 text-sm">{req.start_date} → {req.end_date}</td>
+                                <td className="p-3 text-sm">{new Date(req.start_date + "T00:00:00").toLocaleDateString("en-GB")}{" → "}{new Date(req.end_date + "T00:00:00").toLocaleDateString("en-GB")}</td>
                                 <td className="p-3 text-sm font-mono">{req.total_days || req.days_count || "-"}</td>
                                 <td className="p-3 text-sm max-w-xs">
                                   <div className="truncate">{req.reason}</div>
@@ -12705,6 +12721,19 @@ function AdminDashboardContent() {
                                   </Badge>
                                 </td>
                                 <td className="p-3">
+                                  {/* View Details */}
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 px-2"
+                                    onClick={() => {
+                                      setSelectedLeaveRequest(req);
+                                      setIsLeaveDetailsOpen(true);
+                                    }}
+                                  >
+                                    <Eye className="w-3 h-3 mr-1" />
+                                    View Details
+                                  </Button>
                                   {req.status === 'pending' && (
                                     <div className="flex gap-2">
                                       <Button
@@ -13355,662 +13384,799 @@ function AdminDashboardContent() {
           </Tabs>
         </div>
 
-      { /* Modals */}
+        { /* Modals */}
 
-      <TestimonialModal
-        isOpen={isAddTestimonialModalOpen}
-        onClose={() => {
-          setIsAddTestimonialModalOpen(false);
-          setNewTestimonial({
-            name: "",
-            company: "",
-            role: "",
-            text: "",
-            image: null,
-            linkedin: "",
-            status: "active",
-            sort_order: 0,
-          });
-        }}
-        testimonial={newTestimonial}
-        onSave={addTestimonial}
-        isEdit={false}
-      />
+        <TestimonialModal
+          isOpen={isAddTestimonialModalOpen}
+          onClose={() => {
+            setIsAddTestimonialModalOpen(false);
+            setNewTestimonial({
+              name: "",
+              company: "",
+              role: "",
+              text: "",
+              image: null,
+              linkedin: "",
+              status: "active",
+              sort_order: 0,
+            });
+          }}
+          testimonial={newTestimonial}
+          onSave={addTestimonial}
+          isEdit={false}
+        />
 
-      {/* Edit Testimonial Modal */}
-      <TestimonialModal
-        isOpen={isEditTestimonialModalOpen}
-        onClose={() => {
-          setIsEditTestimonialModalOpen(false);
-          setEditingTestimonial(null);
-        }}
-        testimonial={editingTestimonial || {}}
-        onSave={(updatedTestimonial) =>
-          updateTestimonial(editingTestimonial!.id, updatedTestimonial)
-        }
-        isEdit={true}
-      />
+        {/* Edit Testimonial Modal */}
+        <TestimonialModal
+          isOpen={isEditTestimonialModalOpen}
+          onClose={() => {
+            setIsEditTestimonialModalOpen(false);
+            setEditingTestimonial(null);
+          }}
+          testimonial={editingTestimonial || {}}
+          onSave={(updatedTestimonial) =>
+            updateTestimonial(editingTestimonial!.id, updatedTestimonial)
+          }
+          isEdit={true}
+        />
 
-      <TeamModal
-        isOpen={isTeamModalOpen}
-        onClose={() => {
-          setIsTeamModalOpen(false);
-          setEditingTeamMember(null);
-        }}
-        member={editingTeamMember}
-        onSave={handleSaveTeamMember}
-        isEdit={isEditTeamMode}
-      />
+        <TeamModal
+          isOpen={isTeamModalOpen}
+          onClose={() => {
+            setIsTeamModalOpen(false);
+            setEditingTeamMember(null);
+          }}
+          member={editingTeamMember}
+          onSave={handleSaveTeamMember}
+          isEdit={isEditTeamMode}
+        />
 
-      {/* Add IT Service Modal */}
-      <ServiceModal
-        isOpen={isAddServiceModalOpen}
-        onClose={() => {
-          setIsAddServiceModalOpen(false);
-          setNewService({
-            id: "",
-            title: "",
-            description: "",
-            image: "",
-            long_description: "",
-            features: [],
-            benefits: [],
-            technologies: [],
-            developers: [],
-            demo_video_url: "",
-            status: "active",
-            sort_order: 0,
-            use_cases: [],
-            explore: { title: "", subsections: [] },
-          });
-        }}
-        service={newService}
-        onSave={addService}
-        isEdit={false}
-        teamMembers={teamMembers}
-        entityName="IT Service"
-        isGis={false}
-        enableExplore={true}
-      />
+        {/* Add IT Service Modal */}
+        <ServiceModal
+          isOpen={isAddServiceModalOpen}
+          onClose={() => {
+            setIsAddServiceModalOpen(false);
+            setNewService({
+              id: "",
+              title: "",
+              description: "",
+              image: "",
+              long_description: "",
+              features: [],
+              benefits: [],
+              technologies: [],
+              developers: [],
+              demo_video_url: "",
+              status: "active",
+              sort_order: 0,
+              use_cases: [],
+              explore: { title: "", subsections: [] },
+            });
+          }}
+          service={newService}
+          onSave={addService}
+          isEdit={false}
+          teamMembers={teamMembers}
+          entityName="IT Service"
+          isGis={false}
+          enableExplore={true}
+        />
 
-      {/* Edit IT Service Modal */}
-      <ServiceModal
-        isOpen={isEditServiceModalOpen}
-        onClose={() => {
-          setIsEditServiceModalOpen(false);
-          setEditingService(null);
-        }}
-        service={editingService || {}}
-        onSave={(updatedService) =>
-          updateService(editingService!.id, updatedService)
-        }
-        isEdit={true}
-        teamMembers={teamMembers}
-        entityName="IT Service"
-        isGis={false}
-        enableExplore={true}
-      />
+        {/* Edit IT Service Modal */}
+        <ServiceModal
+          isOpen={isEditServiceModalOpen}
+          onClose={() => {
+            setIsEditServiceModalOpen(false);
+            setEditingService(null);
+          }}
+          service={editingService || {}}
+          onSave={(updatedService) =>
+            updateService(editingService!.id, updatedService)
+          }
+          isEdit={true}
+          teamMembers={teamMembers}
+          entityName="IT Service"
+          isGis={false}
+          enableExplore={true}
+        />
 
-      {/* Add IT Solution Modal */}
-      <ServiceModal
-        isOpen={isAddSolutionModalOpen}
-        onClose={() => {
-          setIsAddSolutionModalOpen(false);
-          setNewSolution({
-            id: "",
-            title: "",
-            description: "",
-            image: "",
-            long_description: "",
-            features: [],
-            benefits: [],
-            technologies: [],
-            developers: [],
-            demo_video_url: "",
-            status: "active",
-            sort_order: 0,
-            use_cases: [],
-            explore: { title: "", subsections: [] },
-          });
-        }}
-        service={newSolution}
-        onSave={addSolution}
-        isEdit={false}
-        teamMembers={teamMembers}
-        entityName="IT Solution"
-        isGis={false}
-        enableExplore={true}
-      />
+        {/* Add IT Solution Modal */}
+        <ServiceModal
+          isOpen={isAddSolutionModalOpen}
+          onClose={() => {
+            setIsAddSolutionModalOpen(false);
+            setNewSolution({
+              id: "",
+              title: "",
+              description: "",
+              image: "",
+              long_description: "",
+              features: [],
+              benefits: [],
+              technologies: [],
+              developers: [],
+              demo_video_url: "",
+              status: "active",
+              sort_order: 0,
+              use_cases: [],
+              explore: { title: "", subsections: [] },
+            });
+          }}
+          service={newSolution}
+          onSave={addSolution}
+          isEdit={false}
+          teamMembers={teamMembers}
+          entityName="IT Solution"
+          isGis={false}
+          enableExplore={true}
+        />
 
-      {/* Edit IT Solution Modal */}
-      <ServiceModal
-        isOpen={isEditSolutionModalOpen}
-        onClose={() => {
-          setIsEditSolutionModalOpen(false);
-          setEditingSolution(null);
-        }}
-        service={editingSolution || {}}
-        onSave={(updatedSolution) =>
-          updateSolution(editingSolution!.id, updatedSolution)
-        }
-        isEdit={true}
-        teamMembers={teamMembers}
-        entityName="IT Solution"
-        isGis={false}
-        enableExplore={true}
-      />
+        {/* Edit IT Solution Modal */}
+        <ServiceModal
+          isOpen={isEditSolutionModalOpen}
+          onClose={() => {
+            setIsEditSolutionModalOpen(false);
+            setEditingSolution(null);
+          }}
+          service={editingSolution || {}}
+          onSave={(updatedSolution) =>
+            updateSolution(editingSolution!.id, updatedSolution)
+          }
+          isEdit={true}
+          teamMembers={teamMembers}
+          entityName="IT Solution"
+          isGis={false}
+          enableExplore={true}
+        />
 
-      {/* Add GIS Service Modal */}
-      <ServiceModal
-        isOpen={isAddGisServiceModalOpen}
-        onClose={() => {
-          setIsAddGisServiceModalOpen(false);
-          setNewGisService({
-            id: "",
-            title: "",
-            description: "",
-            image: "",
-            long_description: "",
-            features: [],
-            benefits: [],
-            technologies: [],
-            developers: [],
-            demo_video_url: "",
-            status: "active",
-            sort_order: 0,
-            use_cases: [],
-            explore: { title: "", subsections: [] },
-          });
-        }}
-        service={newGisService}
-        onSave={addGisService}
-        isEdit={false}
-        teamMembers={teamMembers}
-        entityName="GIS Service"
-        isGis={true}
-        enableExplore={true}
-      />
+        {/* Add GIS Service Modal */}
+        <ServiceModal
+          isOpen={isAddGisServiceModalOpen}
+          onClose={() => {
+            setIsAddGisServiceModalOpen(false);
+            setNewGisService({
+              id: "",
+              title: "",
+              description: "",
+              image: "",
+              long_description: "",
+              features: [],
+              benefits: [],
+              technologies: [],
+              developers: [],
+              demo_video_url: "",
+              status: "active",
+              sort_order: 0,
+              use_cases: [],
+              explore: { title: "", subsections: [] },
+            });
+          }}
+          service={newGisService}
+          onSave={addGisService}
+          isEdit={false}
+          teamMembers={teamMembers}
+          entityName="GIS Service"
+          isGis={true}
+          enableExplore={true}
+        />
 
-      {/* Edit GIS Service Modal */}
-      <ServiceModal
-        isOpen={isEditGisServiceModalOpen}
-        onClose={() => {
-          setIsEditGisServiceModalOpen(false);
-          setEditingGisService(null);
-        }}
-        service={editingGisService || {}}
-        onSave={(updated) => updateGisService(editingGisService!.id, updated)}
-        isEdit={true}
-        teamMembers={teamMembers}
-        entityName="GIS Service"
-        isGis={true}
-        enableExplore={true}
-      />
+        {/* Edit GIS Service Modal */}
+        <ServiceModal
+          isOpen={isEditGisServiceModalOpen}
+          onClose={() => {
+            setIsEditGisServiceModalOpen(false);
+            setEditingGisService(null);
+          }}
+          service={editingGisService || {}}
+          onSave={(updated) => updateGisService(editingGisService!.id, updated)}
+          isEdit={true}
+          teamMembers={teamMembers}
+          entityName="GIS Service"
+          isGis={true}
+          enableExplore={true}
+        />
 
-      {/* Add Project Modal */}
-      <ProjectModal
-        isOpen={isAddProjectModalOpen}
-        onClose={() => {
-          setIsAddProjectModalOpen(false);
-          resetNewProjectForm();
-        }}
-        project={newProject}
-        onSave={addProject}
-        isEdit={false}
-      />
+        {/* Add Project Modal */}
+        <ProjectModal
+          isOpen={isAddProjectModalOpen}
+          onClose={() => {
+            setIsAddProjectModalOpen(false);
+            resetNewProjectForm();
+          }}
+          project={newProject}
+          onSave={addProject}
+          isEdit={false}
+        />
 
-      {/* Edit Project Modal */}
-      <ProjectModal
-        isOpen={isEditProjectModalOpen}
-        onClose={() => {
-          setIsEditProjectModalOpen(false);
-          setEditingProject(null);
-          setEditedProject({});
-        }}
-        project={editingProject || {}}
-        onSave={(updatedProject) =>
-          updateProject(editingProject!.id, updatedProject)
-        }
-        isEdit={true}
-      />
+        {/* Edit Project Modal */}
+        <ProjectModal
+          isOpen={isEditProjectModalOpen}
+          onClose={() => {
+            setIsEditProjectModalOpen(false);
+            setEditingProject(null);
+            setEditedProject({});
+          }}
+          project={editingProject || {}}
+          onSave={(updatedProject) =>
+            updateProject(editingProject!.id, updatedProject)
+          }
+          isEdit={true}
+        />
 
-      {/* Add Product Modal */}
-      <ProductModal
-        isOpen={isAddProductModalOpen}
-        onClose={() => {
-          setIsAddProductModalOpen(false);
-          resetNewProductForm();
-        }}
-        product={newProduct}
-        onSave={addProduct}
-        isEdit={false}
-      />
+        {/* Add Product Modal */}
+        <ProductModal
+          isOpen={isAddProductModalOpen}
+          onClose={() => {
+            setIsAddProductModalOpen(false);
+            resetNewProductForm();
+          }}
+          product={newProduct}
+          onSave={addProduct}
+          isEdit={false}
+        />
 
-      {/* Edit Product Modal */}
-      <ProductModal
-        isOpen={isEditProductModalOpen}
-        onClose={() => {
-          setIsEditProductModalOpen(false);
-          setEditingProduct(null);
-          setEditedProduct({});
-        }}
-        product={editingProduct || {}}
-        onSave={(updatedProduct) =>
-          updateProduct(editingProduct!.id, updatedProduct)
-        }
-        isEdit={true}
-      />
+        {/* Edit Product Modal */}
+        <ProductModal
+          isOpen={isEditProductModalOpen}
+          onClose={() => {
+            setIsEditProductModalOpen(false);
+            setEditingProduct(null);
+            setEditedProduct({});
+          }}
+          product={editingProduct || {}}
+          onSave={(updatedProduct) =>
+            updateProduct(editingProduct!.id, updatedProduct)
+          }
+          isEdit={true}
+        />
 
-      {/* Add / Edit Certificate Modal */}
-      {(isAddCertificateModalOpen || isEditCertificateModalOpen) && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col"
-          >
-            <div className="flex items-center justify-between px-6 py-4 border-b">
-              <h2 className="text-xl font-bold">
-                {isEditCertificateModalOpen ? "Edit Certificate" : "Add Certificate"}
-              </h2>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => {
-                  setIsAddCertificateModalOpen(false);
-                  setIsEditCertificateModalOpen(false);
-                }}
-              >
-                <X className="w-5 h-5" />
-              </Button>
-            </div>
-
-            <div className="p-6 overflow-y-auto flex-1 space-y-4">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Certificate Name *</label>
-                <Input
-                  value={isEditCertificateModalOpen ? selectedCertificate?.name || "" : newCertificate.name}
-                  onChange={(e) => {
-                    if (isEditCertificateModalOpen && selectedCertificate) {
-                      setSelectedCertificate({ ...selectedCertificate, name: e.target.value });
-                    } else {
-                      setNewCertificate({ ...newCertificate, name: e.target.value });
-                    }
+        {/* Add / Edit Certificate Modal */}
+        {(isAddCertificateModalOpen || isEditCertificateModalOpen) && (
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col"
+            >
+              <div className="flex items-center justify-between px-6 py-4 border-b">
+                <h2 className="text-xl font-bold">
+                  {isEditCertificateModalOpen ? "Edit Certificate" : "Add Certificate"}
+                </h2>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => {
+                    setIsAddCertificateModalOpen(false);
+                    setIsEditCertificateModalOpen(false);
                   }}
-                  placeholder="e.g., ISO 9001:2015"
-                />
+                >
+                  <X className="w-5 h-5" />
+                </Button>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Description</label>
-                <textarea
-                  className="w-full min-h-[100px] p-3 text-sm rounded-md border border-gray-200 bg-background resize-y"
-                  value={isEditCertificateModalOpen ? selectedCertificate?.description || "" : newCertificate.description}
-                  onChange={(e) => {
-                    if (isEditCertificateModalOpen && selectedCertificate) {
-                      setSelectedCertificate({ ...selectedCertificate, description: e.target.value });
-                    } else {
-                      setNewCertificate({ ...newCertificate, description: e.target.value });
-                    }
-                  }}
-                  placeholder="Short description about this certification"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-6 overflow-y-auto flex-1 space-y-4">
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Certificate No.</label>
+                  <label className="text-sm font-medium">Certificate Name *</label>
                   <Input
-                    value={isEditCertificateModalOpen ? selectedCertificate?.certificate_no || "" : newCertificate.certificate_no}
+                    value={isEditCertificateModalOpen ? selectedCertificate?.name || "" : newCertificate.name}
                     onChange={(e) => {
                       if (isEditCertificateModalOpen && selectedCertificate) {
-                        setSelectedCertificate({ ...selectedCertificate, certificate_no: e.target.value });
+                        setSelectedCertificate({ ...selectedCertificate, name: e.target.value });
                       } else {
-                        setNewCertificate({ ...newCertificate, certificate_no: e.target.value });
+                        setNewCertificate({ ...newCertificate, name: e.target.value });
                       }
                     }}
-                    placeholder="e.g., CERT-12345"
+                    placeholder="e.g., ISO 9001:2015"
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Issued By</label>
-                  <Input
-                    value={isEditCertificateModalOpen ? selectedCertificate?.issued_by || "" : newCertificate.issued_by}
+                  <label className="text-sm font-medium">Description</label>
+                  <textarea
+                    className="w-full min-h-[100px] p-3 text-sm rounded-md border border-gray-200 bg-background resize-y"
+                    value={isEditCertificateModalOpen ? selectedCertificate?.description || "" : newCertificate.description}
                     onChange={(e) => {
                       if (isEditCertificateModalOpen && selectedCertificate) {
-                        setSelectedCertificate({ ...selectedCertificate, issued_by: e.target.value });
+                        setSelectedCertificate({ ...selectedCertificate, description: e.target.value });
                       } else {
-                        setNewCertificate({ ...newCertificate, issued_by: e.target.value });
+                        setNewCertificate({ ...newCertificate, description: e.target.value });
                       }
                     }}
-                    placeholder="e.g., BSI Group"
+                    placeholder="Short description about this certification"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium">Certificate No.</label>
+                    <Input
+                      value={isEditCertificateModalOpen ? selectedCertificate?.certificate_no || "" : newCertificate.certificate_no}
+                      onChange={(e) => {
+                        if (isEditCertificateModalOpen && selectedCertificate) {
+                          setSelectedCertificate({ ...selectedCertificate, certificate_no: e.target.value });
+                        } else {
+                          setNewCertificate({ ...newCertificate, certificate_no: e.target.value });
+                        }
+                      }}
+                      placeholder="e.g., CERT-12345"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium">Issued By</label>
+                    <Input
+                      value={isEditCertificateModalOpen ? selectedCertificate?.issued_by || "" : newCertificate.issued_by}
+                      onChange={(e) => {
+                        if (isEditCertificateModalOpen && selectedCertificate) {
+                          setSelectedCertificate({ ...selectedCertificate, issued_by: e.target.value });
+                        } else {
+                          setNewCertificate({ ...newCertificate, issued_by: e.target.value });
+                        }
+                      }}
+                      placeholder="e.g., BSI Group"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Validity</label>
+                  <Input
+                    value={isEditCertificateModalOpen ? selectedCertificate?.validity || "" : newCertificate.validity}
+                    onChange={(e) => {
+                      if (isEditCertificateModalOpen && selectedCertificate) {
+                        setSelectedCertificate({ ...selectedCertificate, validity: e.target.value });
+                      } else {
+                        setNewCertificate({ ...newCertificate, validity: e.target.value });
+                      }
+                    }}
+                    placeholder="e.g., 2024 - 2027 or Lifetime"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Certificate Photo (Logo)</label>
+                  <div className="flex items-center gap-4">
+                    <Input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          if (isEditCertificateModalOpen && selectedCertificate) {
+                            setSelectedCertificate({ ...selectedCertificate, photo: file });
+                          } else {
+                            setNewCertificate({ ...newCertificate, photo: file });
+                          }
+                        }
+                      }}
+                    />
+                    {(isEditCertificateModalOpen && selectedCertificate?.photo && typeof selectedCertificate.photo === 'string') && (
+                      <div className="h-12 w-12 rounded border bg-gray-50 flex items-center justify-center overflow-hidden shrink-0">
+                        <img src={selectedCertificate.photo.startsWith('http') ? selectedCertificate.photo : `${API_URL}${selectedCertificate.photo}`} className="h-full object-contain" alt="Current" />
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Validity</label>
-                <Input
-                  value={isEditCertificateModalOpen ? selectedCertificate?.validity || "" : newCertificate.validity}
-                  onChange={(e) => {
-                    if (isEditCertificateModalOpen && selectedCertificate) {
-                      setSelectedCertificate({ ...selectedCertificate, validity: e.target.value });
+              <div className="flex items-center justify-end gap-3 px-6 py-4 border-t bg-gray-50">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setIsAddCertificateModalOpen(false);
+                    setIsEditCertificateModalOpen(false);
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => {
+                    if (isEditCertificateModalOpen) {
+                      handleEditCertificate();
                     } else {
-                      setNewCertificate({ ...newCertificate, validity: e.target.value });
+                      handleAddCertificate();
                     }
                   }}
-                  placeholder="e.g., 2024 - 2027 or Lifetime"
-                />
+                  disabled={
+                    isEditCertificateModalOpen
+                      ? !selectedCertificate?.name
+                      : !newCertificate.name
+                  }
+                >
+                  <Save className="w-4 h-4 mr-2" />
+                  {isEditCertificateModalOpen ? "Update Certificate" : "Add Certificate"}
+                </Button>
               </div>
+            </motion.div>
+          </div>
+        )}
 
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Certificate Photo (Logo)</label>
-                <div className="flex items-center gap-4">
+        {/* Add Gallery Modal */}
+        {isAddGalleryModalOpen && (
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+            >
+              <div className="sticky top-0 bg-white border-b px-6 py-4 flex items-center justify-between">
+                <h2 className="text-lg font-bold">Add Gallery Image</h2>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setIsAddGalleryModalOpen(false)}
+                >
+                  <X className="w-5 h-5" />
+                </Button>
+              </div>
+              <div className="p-6 space-y-4">
+                <div>
+                  <Label className="text-xs">Title *</Label>
+                  <Input
+                    value={newGalleryItem.title}
+                    onChange={(e) =>
+                      setNewGalleryItem({
+                        ...newGalleryItem,
+                        title: e.target.value,
+                      })
+                    }
+                    className="h-9 text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <Label className="text-xs">Category</Label>
+                      <select
+                        value={newGalleryItem.category}
+                        onChange={(e) =>
+                          setNewGalleryItem({
+                            ...newGalleryItem,
+                            category: e.target.value,
+                          })
+                        }
+                        className="h-9 text-sm rounded-md border border-gray-200 bg-background px-3"
+                      >
+                        <option value="office">Office</option>
+                        <option value="events">Events</option>
+                        <option value="celebration">Celebration</option>
+                        <option value="others">Others</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <Label className="text-xs">Upload Image</Label>
                   <Input
                     type="file"
                     accept="image/*"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
-                      if (file) {
-                        if (isEditCertificateModalOpen && selectedCertificate) {
-                          setSelectedCertificate({ ...selectedCertificate, photo: file });
-                        } else {
-                          setNewCertificate({ ...newCertificate, photo: file });
-                        }
-                      }
+                      setNewGalleryItem({
+                        ...newGalleryItem,
+                        image: file || null,
+                      });
                     }}
+                    className="h-9 text-sm"
                   />
-                  {(isEditCertificateModalOpen && selectedCertificate?.photo && typeof selectedCertificate.photo === 'string' && resolveMediaUrl(selectedCertificate.photo)) && (
-                    <div className="h-12 w-12 rounded border bg-gray-50 flex items-center justify-center overflow-hidden shrink-0">
-                      <img src={resolveMediaUrl(selectedCertificate.photo)} className="h-full object-contain" alt="Current" />
-                    </div>
-                  )}
+                </div>
+                <div>
+                  <Label className="text-xs">Description</Label>
+                  <Textarea
+                    value={newGalleryItem.description}
+                    onChange={(e) =>
+                      setNewGalleryItem({
+                        ...newGalleryItem,
+                        description: e.target.value,
+                      })
+                    }
+                    className="text-sm resize-none"
+                    rows={3}
+                  />
                 </div>
               </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-3 px-6 py-4 border-t bg-gray-50">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setIsAddCertificateModalOpen(false);
-                  setIsEditCertificateModalOpen(false);
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={() => {
-                  if (isEditCertificateModalOpen) {
-                    handleEditCertificate();
-                  } else {
-                    handleAddCertificate();
-                  }
-                }}
-                disabled={
-                  isEditCertificateModalOpen
-                    ? !selectedCertificate?.name
-                    : !newCertificate.name
-                }
-              >
-                <Save className="w-4 h-4 mr-2" />
-                {isEditCertificateModalOpen ? "Update Certificate" : "Add Certificate"}
-              </Button>
-            </div>
-          </motion.div>
-        </div>
-      )}
-
-      {/* Add Gallery Modal */}
-      {isAddGalleryModalOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
-          >
-            <div className="sticky top-0 bg-white border-b px-6 py-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold">Add Gallery Image</h2>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setIsAddGalleryModalOpen(false)}
-              >
-                <X className="w-5 h-5" />
-              </Button>
-            </div>
-            <div className="p-6 space-y-4">
-              <div>
-                <Label className="text-xs">Title *</Label>
-                <Input
-                  value={newGalleryItem.title}
-                  onChange={(e) =>
-                    setNewGalleryItem({
-                      ...newGalleryItem,
-                      title: e.target.value,
-                    })
-                  }
-                  className="h-9 text-sm"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <Label className="text-xs">Category</Label>
-                    <select
-                      value={newGalleryItem.category}
-                      onChange={(e) =>
-                        setNewGalleryItem({
-                          ...newGalleryItem,
-                          category: e.target.value,
-                        })
-                      }
-                      className="h-9 text-sm rounded-md border border-gray-200 bg-background px-3"
-                    >
-                      <option value="office">Office</option>
-                      <option value="events">Events</option>
-                      <option value="celebration">Celebration</option>
-                      <option value="others">Others</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-              <div>
-                <Label className="text-xs">Upload Image</Label>
-                <Input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    setNewGalleryItem({
-                      ...newGalleryItem,
-                      image: file || null,
-                    });
+              <div className="sticky bottom-0 bg-white border-t px-6 py-4 flex justify-end gap-3">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setIsAddGalleryModalOpen(false);
+                    resetGalleryForm();
                   }}
-                  className="h-9 text-sm"
-                />
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => addGalleryItem(newGalleryItem)}
+                  disabled={!newGalleryItem.title || isAddingGallery}
+                  className="bg-primary"
+                >
+                  {isAddingGallery ? (
+                    <div className="flex items-center gap-2">
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      Adding...
+                    </div>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4 mr-2" />
+                      Add Image
+                    </>
+                  )}
+                </Button>
               </div>
-              <div>
-                <Label className="text-xs">Description</Label>
-                <Textarea
-                  value={newGalleryItem.description}
-                  onChange={(e) =>
-                    setNewGalleryItem({
-                      ...newGalleryItem,
-                      description: e.target.value,
-                    })
-                  }
-                  className="text-sm resize-none"
-                  rows={3}
-                />
-              </div>
-            </div>
-            <div className="sticky bottom-0 bg-white border-t px-6 py-4 flex justify-end gap-3">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setIsAddGalleryModalOpen(false);
-                  resetGalleryForm();
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={() => addGalleryItem(newGalleryItem)}
-                disabled={!newGalleryItem.title || isAddingGallery}
-                className="bg-primary"
-              >
-                {isAddingGallery ? (
-                  <div className="flex items-center gap-2">
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    Adding...
+            </motion.div>
+          </div>
+        )}
+
+        {/* Employee Modals */}
+        <EmployeeModal
+          isOpen={isAddEmployeeModalOpen}
+          onClose={() => {
+            setIsAddEmployeeModalOpen(false);
+            setNewEmployee({
+              login_id: "",
+              email: "",
+              phone: "",
+              employee_id: "",
+              name: "",
+              designation: "",
+              password: "",
+              profile_pic: null,
+              location: "",
+              employment_type: "",
+              qualification: "",
+              documents: null,
+              status: "active",
+            });
+          }}
+          employee={newEmployee}
+          onSave={addEmployee}
+          isEdit={false}
+        />
+
+        <EmployeeModal
+          isOpen={isEditEmployeeModalOpen}
+          onClose={() => {
+            setIsEditEmployeeModalOpen(false);
+            setEditingEmployee(null);
+          }}
+          employee={editingEmployee || {}}
+          onSave={(updated) => updateEmployee(editingEmployee!.id, updated)}
+          isEdit={true}
+        />
+
+        <EmployeeDetailsModal
+          isOpen={isEmployeeDetailsModalOpen}
+          onClose={() => {
+            setIsEmployeeDetailsModalOpen(false);
+            setViewingEmployee(null);
+          }}
+          employee={viewingEmployee}
+          leaveRequests={leaveRequests}
+          overtimeRequests={overtimeRequests}
+          employeeDocuments={employeeDocuments}
+          projects={privateProjects}
+          onFetchProjectById={fetchProjectById}
+          onResetPassword={resetEmployeePassword}
+        />
+        <Dialog
+          open={isLeaveDetailsOpen}
+          onOpenChange={(open) => {
+            setIsLeaveDetailsOpen(open);
+            if (!open) setSelectedLeaveRequest(null);
+          }}
+        >
+          <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Leave Request Details</DialogTitle>
+              <DialogDescription>
+                Review the employee's leave application.
+              </DialogDescription>
+            </DialogHeader>
+
+            {selectedLeaveRequest && (
+              <div className="space-y-4 text-sm">
+                <div>
+                  <p className="text-gray-500">Employee</p>
+                  <p className="font-medium">
+                    {selectedLeaveRequest.employee_name ||
+                      `ID: ${selectedLeaveRequest.employee}`}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <p className="text-gray-500">Leave Type</p>
+                    <p className="font-medium capitalize">
+                      {selectedLeaveRequest.leave_type === "paid"
+                        ? "Paid Leave"
+                        : "Unpaid Leave"}
+                    </p>
                   </div>
-                ) : (
-                  <>
-                    <Save className="w-4 h-4 mr-2" />
-                    Add Image
-                  </>
+
+                  <div>
+                    <p className="text-gray-500">Session</p>
+                    <p className="font-medium">
+                      {selectedLeaveRequest.session?.replace("_", " ") || "Full Day"}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-gray-500">Start Date</p>
+                    <p className="font-medium">{new Date(selectedLeaveRequest.start_date + "T00:00:00").toLocaleDateString("en-GB")}</p>
+                  </div>
+
+                  <div>
+                    <p className="text-gray-500">End Date</p>
+                    <p className="font-medium">{new Date(selectedLeaveRequest.end_date + "T00:00:00").toLocaleDateString("en-GB")}</p>
+                  </div>
+
+                  <div>
+                    <p className="text-gray-500">Total Days</p>
+                    <p className="font-medium">
+                      {selectedLeaveRequest.total_days ??
+                        selectedLeaveRequest.days_count ??
+                        "-"}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-gray-500">Status</p>
+                    <Badge>{selectedLeaveRequest.status}</Badge>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="text-gray-500">Reason</p>
+                  <p className="mt-1 whitespace-pre-wrap">
+                    {selectedLeaveRequest.reason || "No reason provided"}
+                  </p>
+                </div>
+
+                {selectedLeaveRequest.paid_days !== undefined && (
+                  <div className="grid grid-cols-2 gap-4 border-t pt-3">
+                    <div>
+                      <p className="text-gray-500">Paid Days</p>
+                      <p className="font-medium">{selectedLeaveRequest.paid_days}</p>
+                    </div>
+                    <div>
+                      <p className="text-gray-500">Unpaid Days</p>
+                      <p className="font-medium">{selectedLeaveRequest.unpaid_days ?? 0}</p>
+                    </div>
+                  </div>
                 )}
-              </Button>
-            </div>
-          </motion.div>
-        </div>
-      )}
 
-      {/* Employee Modals */}
-      <EmployeeModal
-        isOpen={isAddEmployeeModalOpen}
-        onClose={() => {
-          setIsAddEmployeeModalOpen(false);
-          setNewEmployee({
-            login_id: "",
-            email: "",
-            phone: "",
-            employee_id: "",
-            name: "",
-            designation: "",
-            password: "",
-            profile_pic: null,
-            location: "",
-            employment_type: "",
-            qualification: "",
-            documents: null,
-            status: "active",
-          });
-        }}
-        employee={newEmployee}
-        onSave={addEmployee}
-        isEdit={false}
-      />
+                {selectedLeaveRequest.rejection_reason && (
+                  <div>
+                    <p className="text-gray-500">Rejection Reason</p>
+                    <p className="text-red-600">
+                      {selectedLeaveRequest.rejection_reason}
+                    </p>
+                  </div>
+                )}
 
-      <EmployeeModal
-        isOpen={isEditEmployeeModalOpen}
-        onClose={() => {
-          setIsEditEmployeeModalOpen(false);
-          setEditingEmployee(null);
-        }}
-        employee={editingEmployee || {}}
-        onSave={(updated) => updateEmployee(editingEmployee!.id, updated)}
-        isEdit={true}
-      />
+                {selectedLeaveRequest.documents && (
+                  <a
+                    href={selectedLeaveRequest.documents}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 hover:underline"
+                  >
+                    View Supporting Document
+                  </a>
+                )}
 
-      <EmployeeDetailsModal
-        isOpen={isEmployeeDetailsModalOpen}
-        onClose={() => {
-          setIsEmployeeDetailsModalOpen(false);
-          setViewingEmployee(null);
-        }}
-        employee={viewingEmployee}
-        leaveRequests={leaveRequests}
-        overtimeRequests={overtimeRequests}
-        employeeDocuments={employeeDocuments}
-        projects={privateProjects}
-        onFetchProjectById={fetchProjectById}
-        onResetPassword={resetEmployeePassword}
-      />
+                {selectedLeaveRequest.status === "pending" && (
+                  <div className="flex justify-end gap-2 border-t pt-4">
+                    <Button
+                      variant="destructive"
+                      onClick={() => {
+                        handleRejectLeave(selectedLeaveRequest.id);
+                        setIsLeaveDetailsOpen(false);
+                        setSelectedLeaveRequest(null);
+                      }}
+                    >
+                      Reject
+                    </Button>
 
-      {/* Inquiry Reply Modal */}
-      {isReplyModalOpen && selectedInquiry && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-white rounded-2xl shadow-2xl max-w-lg w-full"
-          >
-            <div className="border-b px-6 py-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold">Reply to Inquiry</h2>
-              <Button variant="ghost" size="icon" onClick={() => setIsReplyModalOpen(false)}>
-                <X className="w-5 h-5" />
-              </Button>
-            </div>
-            <div className="p-6 space-y-4">
-              <div>
-                <p className="text-sm font-medium text-gray-500">To:</p>
-                <p className="text-sm font-bold">{selectedInquiry.first_name} {selectedInquiry.last_name} ({selectedInquiry.email})</p>
+                    <Button
+                      className="bg-green-600 hover:bg-green-700"
+                      onClick={() => {
+                        updateLeaveStatus(selectedLeaveRequest.id, "approved");
+                        setIsLeaveDetailsOpen(false);
+                        setSelectedLeaveRequest(null);
+                      }}
+                    >
+                      <CheckCircle className="w-4 h-4 mr-1" />
+                      Approve
+                    </Button>
+                  </div>
+                )}
               </div>
-              <div>
-                <p className="text-sm font-medium text-gray-500">Subject:</p>
-                <p className="text-sm">Re: {selectedInquiry.subject}</p>
+            )}
+          </DialogContent>
+        </Dialog>
+
+        {/* Inquiry Reply Modal */}
+        {isReplyModalOpen && selectedInquiry && (
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="bg-white rounded-2xl shadow-2xl max-w-lg w-full"
+            >
+              <div className="border-b px-6 py-4 flex items-center justify-between">
+                <h2 className="text-lg font-bold">Reply to Inquiry</h2>
+                <Button variant="ghost" size="icon" onClick={() => setIsReplyModalOpen(false)}>
+                  <X className="w-5 h-5" />
+                </Button>
               </div>
-              <div>
-                <p className="text-sm font-medium text-gray-500 mb-1">Their Message:</p>
-                <div className="text-sm bg-gray-50 p-3 rounded border whitespace-pre-wrap">
-                  {selectedInquiry.message}
+              <div className="p-6 space-y-4">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">To:</p>
+                  <p className="text-sm font-bold">{selectedInquiry.first_name} {selectedInquiry.last_name} ({selectedInquiry.email})</p>
                 </div>
-              </div>
-              <div>
-                <Label className="text-sm font-medium text-gray-700">Your Reply</Label>
-                <Textarea 
-                  rows={5} 
-                  placeholder="Type your reply here..." 
-                  value={replyMessage}
-                  onChange={(e) => setReplyMessage(e.target.value)}
-                  className="mt-1 resize-none"
-                />
-              </div>
-
-              {replyingStatus === "error" && (
-                <div className="text-sm text-red-600 bg-red-50 p-2 rounded border border-red-100 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4" /> Failed to send reply.
+                <div>
+                  <p className="text-sm font-medium text-gray-500">Subject:</p>
+                  <p className="text-sm">Re: {selectedInquiry.subject}</p>
                 </div>
-              )}
-            </div>
-            <div className="flex items-center justify-end gap-3 px-6 py-4 border-t bg-gray-50 rounded-b-2xl">
-              <Button variant="outline" onClick={() => setIsReplyModalOpen(false)}>Cancel</Button>
-              <Button
-                disabled={replyingStatus === "submitting" || !replyMessage.trim()}
-                onClick={async () => {
-                  setReplyingStatus("submitting");
-                  try {
-                    const token = getAdminAccessToken();
-                    const res = await fetch(`${API_URL}/api/admin/contact-inquiries/${selectedInquiry.id}/reply/`, {
-                      method: "POST",
-                      headers: { 
-                        "Content-Type": "application/json",
-                        Authorization: `Bearer ${token}` 
-                      },
-                      body: JSON.stringify({ reply_message: replyMessage })
-                    });
-                    if (res.ok) {
-                      setReplyingStatus("success");
-                      fetchInquiries();
-                      setIsReplyModalOpen(false);
-                    } else {
+                <div>
+                  <p className="text-sm font-medium text-gray-500 mb-1">Their Message:</p>
+                  <div className="text-sm bg-gray-50 p-3 rounded border whitespace-pre-wrap">
+                    {selectedInquiry.message}
+                  </div>
+                </div>
+                <div>
+                  <Label className="text-sm font-medium text-gray-700">Your Reply</Label>
+                  <Textarea
+                    rows={5}
+                    placeholder="Type your reply here..."
+                    value={replyMessage}
+                    onChange={(e) => setReplyMessage(e.target.value)}
+                    className="mt-1 resize-none"
+                  />
+                </div>
+
+                {replyingStatus === "error" && (
+                  <div className="text-sm text-red-600 bg-red-50 p-2 rounded border border-red-100 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4" /> Failed to send reply.
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center justify-end gap-3 px-6 py-4 border-t bg-gray-50 rounded-b-2xl">
+                <Button variant="outline" onClick={() => setIsReplyModalOpen(false)}>Cancel</Button>
+                <Button
+                  disabled={replyingStatus === "submitting" || !replyMessage.trim()}
+                  onClick={async () => {
+                    setReplyingStatus("submitting");
+                    try {
+                      const token = getAdminAccessToken();
+                      const res = await fetch(`${API_URL}/api/admin/contact-inquiries/${selectedInquiry.id}/reply/`, {
+                        method: "POST",
+                        headers: {
+                          "Content-Type": "application/json",
+                          Authorization: `Bearer ${token}`
+                        },
+                        body: JSON.stringify({ reply_message: replyMessage })
+                      });
+                      if (res.ok) {
+                        setReplyingStatus("success");
+                        fetchInquiries();
+                        setIsReplyModalOpen(false);
+                      } else {
+                        setReplyingStatus("error");
+                      }
+                    } catch (err) {
+                      console.error(err);
                       setReplyingStatus("error");
                     }
-                  } catch (err) {
-                    console.error(err);
-                    setReplyingStatus("error");
-                  }
-                }}
-              >
-                {replyingStatus === "submitting" ? "Sending..." : "Send Reply"}
-              </Button>
-            </div>
-          </motion.div>
-        </div>
-      )}
+                  }}
+                >
+                  {replyingStatus === "submitting" ? "Sending..." : "Send Reply"}
+                </Button>
+              </div>
+            </motion.div>
+          </div>
+        )}
       </div>
     </div>
   );

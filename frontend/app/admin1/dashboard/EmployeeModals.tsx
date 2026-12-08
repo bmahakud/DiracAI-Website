@@ -6,7 +6,6 @@ import Link from "next/link";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import { API_URL } from "@/lib/config";
-import { resolveMediaUrl as resolveSharedMediaUrl } from "@/lib/media";
 import useAuth from "@/hooks/useAuth";
 
 import {
@@ -65,7 +64,6 @@ export interface Employee {
   employee_id: string;
   name: string;
   designation: string;
-  department?: string;
   profile_pic: string | File | null;
   location: string;
   employment_type: string;
@@ -73,7 +71,7 @@ export interface Employee {
   documents: string | File | null;
   joining_documents: string | File | null;
   documents_submitted_to_admin: string | File | null;
-  status: "active" | "inactive" | "on_leave";
+  status: "active" | "inactive";
   linkedin_url?: string;
   created_at: string;
   updated_at: string;
@@ -90,17 +88,22 @@ export type EmployeeForm = Omit<Employee, "profile_pic" | "documents"> & {
 export interface LeaveRequest {
   id: number;
   employee: number;
+  employee_id?: string;
   employee_name?: string;
-  leave_type: 'sick' | 'casual' | 'earned' | 'other';
+  leave_type: 'paid' | 'unpaid';
   start_date: string;
   end_date: string;
+  session: 'full_day' | 'first_half' | 'second_half';
   days_count?: number;
   total_days?: number;
+  paid_days?: number | string;
+  unpaid_days?: number | string;
   reason: string;
   status: 'pending' | 'approved' | 'rejected';
   rejection_reason?: string;
   documents?: string;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface OvertimeRequest {
@@ -173,8 +176,13 @@ const cleanText = (value: unknown) => {
   return "";
 };
 
-const resolveMediaUrl = (value: unknown) =>
-  resolveSharedMediaUrl(cleanText(value), "");
+const resolveMediaUrl = (value: unknown) => {
+  const v = cleanText(value);
+  if (!v) return "";
+  if (v.startsWith("http://") || v.startsWith("https://")) return v;
+  if (v.startsWith("/")) return `${API_URL}${v}`;
+  return `${API_URL}/${v}`;
+};
 
 const withCacheBuster = (url: string, key: unknown) => {
   if (!url) return "";
@@ -242,7 +250,6 @@ const EmployeeModal = ({
     employee_id: "",
     name: "",
     designation: "",
-    department: "",
     password: "", // admin can assign password
     profile_pic: null,
     location: "",
@@ -278,7 +285,6 @@ const EmployeeModal = ({
       employee_id: "",
       name: "",
       designation: "",
-      department: "",
       password: "",
       profile_pic: null,
       location: "",
@@ -404,7 +410,7 @@ const EmployeeModal = ({
                     login_id: localEmployee.email || phone || localEmployee.login_id,
                   });
                 }}
-                placeholder="9876543210"
+                placeholder="+91 9876543210"
                 className="mt-1"
               />
             </div>
@@ -448,15 +454,6 @@ const EmployeeModal = ({
                   ))}
                 </datalist>
               </div>
-            </div>
-            <div>
-              <Label className="text-sm font-medium">Department</Label>
-              <Input
-                value={localEmployee.department || ""}
-                onChange={(e) => setLocalEmployee({ ...localEmployee, department: e.target.value })}
-                placeholder="Department"
-                className="mt-1"
-              />
             </div>
 
             {/* password input for admin to set/override */}
@@ -515,13 +512,12 @@ const EmployeeModal = ({
               <select
                 value={localEmployee.status}
                 onChange={(e) =>
-                  setLocalEmployee({ ...localEmployee, status: e.target.value as "active" | "inactive" | "on_leave" })
+                  setLocalEmployee({ ...localEmployee, status: e.target.value as "active" | "inactive" })
                 }
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm mt-1"
               >
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
-                  <option value="on_leave">On leave</option>
               </select>
             </div>
           </div>
