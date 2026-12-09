@@ -1,5 +1,5 @@
-// lib/services/blog-api.ts
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+
+import { API_URL } from "@/lib/config";
 
 export interface BlogApiResponse {
   id: number;
@@ -23,31 +23,34 @@ export interface BlogApiResponse {
 
 export async function getBlogs(): Promise<BlogApiResponse[]> {
   try {
-    const response = await fetch(`${API_BASE}/api/blogs/`, {
-      cache: 'no-store',
+    const response = await fetch(`${API_URL}/api/blogs/`, {
+      cache: "no-store",
     });
-    
+
     if (!response.ok) {
       throw new Error(`API Error: ${response.status}`);
     }
-    
+
     return await response.json();
   } catch (error) {
-    console.error('Failed to fetch blogs:', error);
+    console.error("Failed to fetch blogs:", error);
     return [];
   }
 }
 
-export async function getBlogBySlug(slug: string): Promise<BlogApiResponse | null> {
+export async function getBlogBySlug(
+  slug: string
+): Promise<BlogApiResponse | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/blogs/${slug}/`, {
-      cache: 'no-store',
-    });
-    
+    const response = await fetch(
+      `${API_URL}/api/blogs/${encodeURIComponent(slug)}/`,
+      { cache: "no-store" }
+    );
+
     if (!response.ok) {
       throw new Error(`API Error: ${response.status}`);
     }
-    
+
     return await response.json();
   } catch (error) {
     console.error(`Failed to fetch blog ${slug}:`, error);
