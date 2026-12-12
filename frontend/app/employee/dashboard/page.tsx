@@ -1,7 +1,6 @@
 "use client";
 
 import { API_URL } from "@/lib/config";
-import { resolveMediaUrl as resolveSharedMediaUrl } from "@/lib/media";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import useAuth from "@/hooks/useAuth";
@@ -52,9 +51,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import ChangePasswordCard from "@/components/employee/ChangePasswordCard";
-import AttendancePanel from "@/components/employee/AttendancePanel";
-import AttendanceHistory from "@/components/employee/AttendanceHistory";
+import { DatePicker } from "@/components/ui/date-picker";
 
 // ----------------------------------------------------------------------
 // Types – keep all original types + new private project types
@@ -80,7 +77,7 @@ interface Employee {
 
 interface LeaveRequest {
   id: string;
-  leave_type: "sick" | "casual" | "earned" | "other";
+  leave_type: "paid" | "unpaid";
   start_date: string;
   end_date: string;
   days_count?: number;
@@ -90,6 +87,7 @@ interface LeaveRequest {
   rejection_reason?: string;
   created_at: string;
   updated_at: string;
+  session: "full_day" | "first_half" | "second_half";
 }
 
 interface OvertimeRequest {
@@ -141,6 +139,7 @@ interface EmployeeTicket {
 }
 
 interface DashboardStats {
+  total_paid_entitlement: number;
   total_leaves_taken: number;
   leaves_remaining: number;
   pending_requests: number;
@@ -247,8 +246,13 @@ interface PrivateProjectResponse {
 const cleanText = (value: unknown) =>
   typeof value === "string" ? value.trim().replace(/^`+|`+$/g, "").trim() : "";
 
-const resolveMediaUrl = (value: unknown) =>
-  resolveSharedMediaUrl(cleanText(value), "");
+const resolveMediaUrl = (value: unknown) => {
+  const v = cleanText(value);
+  if (!v) return "";
+  if (v.startsWith("http://") || v.startsWith("https://")) return v;
+  if (v.startsWith("/")) return `${API_URL}${v}`;
+  return `${API_URL}/${v}`;
+};
 
 const resolveId = (value: any) => {
   if (value === undefined || value === null) return "";
@@ -488,13 +492,12 @@ let cachedDashboard: {
 } | null = null;
 
 export default function EmployeeDashboard() {
-  const { user, loading: authLoading, logout, isLoggingOut, authFetch } = useAuth("employee") as any;
+  const { user, loading: authLoading, logout, isLoggingOut } = useAuth("employee") as any;
   const router = useRouter();
 
   const [employee, setEmployee] = useState<Employee | null>(() => cachedDashboard?.employee ?? null);
   const [loading, setLoading] = useState(() => !cachedDashboard);
   const [activeTab, setActiveTab] = useState("profile");
-  const [attendanceRevision, setAttendanceRevision] = useState(0);
   const lastTabRef = useRef("profile");
 
   useEffect(() => {
@@ -507,8 +510,9 @@ export default function EmployeeDashboard() {
     }
   }, []);
   const [stats, setStats] = useState<DashboardStats>(() => cachedDashboard?.stats ?? {
+    total_paid_entitlement: 16,
     total_leaves_taken: 0,
-    leaves_remaining: 24,
+    leaves_remaining: 16,
     pending_requests: 0,
     approved_overtime_hours: 0,
     verified_documents: 0,
@@ -559,9 +563,17 @@ export default function EmployeeDashboard() {
   >(null);
 
   const [leaveForm, setLeaveForm] = useState({
-    leave_type: "sick" as LeaveRequest["leave_type"],
+    leave_type: "" as LeaveRequest["leave_type"],
     start_date: "",
     end_date: "",
+    session: "",
+    reason: "",
+  });
+  const [leaveErrors, setLeaveErrors] = useState({
+    leave_type: "",
+    start_date: "",
+    end_date: "",
+    session: "",
     reason: "",
   });
 
@@ -650,8 +662,19 @@ export default function EmployeeDashboard() {
     return { Authorization: `Bearer ${token}` };
   }, [router]);
 
-  const resolveAttachmentUrl = useCallback((rawUrl?: string | null): string =>
-    resolveSharedMediaUrl(rawUrl, ""), []);
+  const resolveAttachmentUrl = useCallback((rawUrl?: string | null): string => {
+    if (!rawUrl) return "";
+    const cleaned = String(rawUrl).trim();
+    if (
+      cleaned.startsWith("http://") ||
+      cleaned.startsWith("https://") ||
+      cleaned.startsWith("blob:") ||
+      cleaned.startsWith("data:")
+    ) {
+      return cleaned;
+    }
+    return `${API_URL}${cleaned.startsWith("/") ? "" : "/"}${cleaned}`;
+  }, []);
 
   const resolveTicketId = useCallback((t: any): string => {
     const raw = t?.id ?? t?.ticket_id ?? t?.ticketId ?? t?.ticket?.id;
@@ -872,160 +895,160 @@ export default function EmployeeDashboard() {
   );
 
   const updateTicketComment = useCallback(
-  async (
-    ticketId: string,
-    commentId: string | number,
-    text: string
-  ) => {
-    const id = cleanText(ticketId);
-    const commentText = cleanText(text);
+    async (
+      ticketId: string,
+      commentId: string | number,
+      text: string
+    ) => {
+      const id = cleanText(ticketId);
+      const commentText = cleanText(text);
 
-    if (!id || !commentId || !commentText) {
-      return;
-    }
-
-    setCommentUpdateSavingById((prev) => ({
-      ...prev,
-      [String(commentId)]: true,
-    }));
-
-    try {
-      const response = await fetch(
-        `${API_URL}/api/employee-ticket-comments/${commentId}/`,
-        {
-          method: "PATCH",
-          headers: {
-            ...getAuthHeader(),
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            text: commentText,
-          }),
-        }
-      );
-
-      const data = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        alert(
-          data?.detail ||
-          data?.error ||
-          "Failed to update comment."
-        );
+      if (!id || !commentId || !commentText) {
         return;
       }
 
-      setTicketCommentsById((prev) => ({
+      setCommentUpdateSavingById((prev) => ({
         ...prev,
-        [id]: (prev[id] || []).map((comment: any) =>
-          String(comment.id) === String(commentId)
-            ? {
+        [String(commentId)]: true,
+      }));
+
+      try {
+        const response = await fetch(
+          `${API_URL}/api/employee-ticket-comments/${commentId}/`,
+          {
+            method: "PATCH",
+            headers: {
+              ...getAuthHeader(),
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              text: commentText,
+            }),
+          }
+        );
+
+        const data = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          alert(
+            data?.detail ||
+            data?.error ||
+            "Failed to update comment."
+          );
+          return;
+        }
+
+        setTicketCommentsById((prev) => ({
+          ...prev,
+          [id]: (prev[id] || []).map((comment: any) =>
+            String(comment.id) === String(commentId)
+              ? {
                 ...comment,
                 text:
                   data?.text ||
                   commentText,
               }
-            : comment
-        ),
-      }));
+              : comment
+          ),
+        }));
 
-      setEditingCommentById((prev) => ({
-        ...prev,
-        [String(commentId)]: false,
-      }));
+        setEditingCommentById((prev) => ({
+          ...prev,
+          [String(commentId)]: false,
+        }));
 
-      setEditingCommentTextById((prev) => ({
-        ...prev,
-        [String(commentId)]: "",
-      }));
+        setEditingCommentTextById((prev) => ({
+          ...prev,
+          [String(commentId)]: "",
+        }));
 
-      setOpenCommentMenuById((prev) => ({
-        ...prev,
-        [String(commentId)]: false,
-      }));
-    } catch (error) {
-      console.error(
-        "Error updating ticket comment:",
-        error
-      );
+        setOpenCommentMenuById((prev) => ({
+          ...prev,
+          [String(commentId)]: false,
+        }));
+      } catch (error) {
+        console.error(
+          "Error updating ticket comment:",
+          error
+        );
 
-      alert(
-        "Network error while updating comment."
-      );
-    } finally {
-      setCommentUpdateSavingById((prev) => ({
-        ...prev,
-        [String(commentId)]: false,
-      }));
-    }
-  },
-  [getAuthHeader]
+        alert(
+          "Network error while updating comment."
+        );
+      } finally {
+        setCommentUpdateSavingById((prev) => ({
+          ...prev,
+          [String(commentId)]: false,
+        }));
+      }
+    },
+    [getAuthHeader]
   );
 
   const deleteTicketComment = useCallback(
-  async (
-    ticketId: string,
-    commentId: string | number
-  ) => {
-    const id = cleanText(ticketId);
+    async (
+      ticketId: string,
+      commentId: string | number
+    ) => {
+      const id = cleanText(ticketId);
 
-    if (!id || !commentId) {
-      return;
-    }
-
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this comment?"
-    );
-
-    if (!confirmed) {
-      return;
-    }
-
-    try {
-      const response = await fetch(
-        `${API_URL}/api/employee-ticket-comments/${commentId}/`,
-        {
-          method: "DELETE",
-          headers: getAuthHeader(),
-        }
-      );
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => null);
-
-        alert(
-          data?.detail ||
-          "Failed to delete comment."
-        );
-
+      if (!id || !commentId) {
         return;
       }
 
-      setTicketCommentsById((prev) => ({
-        ...prev,
-        [id]: (prev[id] || []).filter(
-          (comment: any) =>
-            String(comment.id) !==
-            String(commentId)
-        ),
-      }));
-
-      setOpenCommentMenuById((prev) => ({
-        ...prev,
-        [String(commentId)]: false,
-      }));
-    } catch (error) {
-      console.error(
-        "Error deleting ticket comment:",
-        error
+      const confirmed = window.confirm(
+        "Are you sure you want to delete this comment?"
       );
 
-      alert(
-        "Network error while deleting comment."
-      );
-    }
-  },
-  [getAuthHeader]
+      if (!confirmed) {
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `${API_URL}/api/employee-ticket-comments/${commentId}/`,
+          {
+            method: "DELETE",
+            headers: getAuthHeader(),
+          }
+        );
+
+        if (!response.ok) {
+          const data = await response.json().catch(() => null);
+
+          alert(
+            data?.detail ||
+            "Failed to delete comment."
+          );
+
+          return;
+        }
+
+        setTicketCommentsById((prev) => ({
+          ...prev,
+          [id]: (prev[id] || []).filter(
+            (comment: any) =>
+              String(comment.id) !==
+              String(commentId)
+          ),
+        }));
+
+        setOpenCommentMenuById((prev) => ({
+          ...prev,
+          [String(commentId)]: false,
+        }));
+      } catch (error) {
+        console.error(
+          "Error deleting ticket comment:",
+          error
+        );
+
+        alert(
+          "Network error while deleting comment."
+        );
+      }
+    },
+    [getAuthHeader]
   );
 
 
@@ -1317,10 +1340,10 @@ export default function EmployeeDashboard() {
       privateProjectTickets.length > 0
         ? privateProjectTickets
         : Array.isArray((privateProjectData as any)?.tickets) && (privateProjectData as any).tickets.length > 0
-        ? (privateProjectData as any).tickets
-        : Array.isArray((privateProjectData as any)?.plan?.tickets)
-        ? (privateProjectData as any).plan.tickets
-        : [];
+          ? (privateProjectData as any).tickets
+          : Array.isArray((privateProjectData as any)?.plan?.tickets)
+            ? (privateProjectData as any).plan.tickets
+            : [];
 
     const ticketAssignments = Array.isArray(privateProjectData?.plan?.ticket_assignments)
       ? privateProjectData.plan.ticket_assignments
@@ -1460,7 +1483,7 @@ export default function EmployeeDashboard() {
               empData = { ...empData, ...details };
             }
           }
-        } catch {}
+        } catch { }
       }
 
       if (!hasName(empData) && employeeCode) {
@@ -1481,7 +1504,7 @@ export default function EmployeeDashboard() {
             empData = { ...empData, ...(exact || arr[0]) };
             break;
           }
-        } catch {}
+        } catch { }
       }
 
       const normalizedEmpData = {
@@ -1523,7 +1546,7 @@ export default function EmployeeDashboard() {
         leaveBalanceSettled,
       ] = await Promise.allSettled([
         Promise.resolve<any>(null), // Projects load when their tab opens
-        Promise.resolve<any>(null), // Leaves are hidden
+        fetch(`${API_URL}/api/leave-requests/`, { headers: getAuthHeader(), }), // Leaves are hidden
         Promise.resolve<any>(null), // Overtime is hidden
         Promise.resolve<any>(null), // Documents are hidden
         Promise.resolve<any>(null), // Tickets load when needed
@@ -1542,7 +1565,7 @@ export default function EmployeeDashboard() {
           console.error("Error parsing private projects list", err);
         }
       }
-// Projects will be loaded when the Private Projects tab is opened.
+      // Projects will be loaded when the Private Projects tab is opened.
       const effectivePrivateProjectId = "";
 
       setSelectedPrivateProjectId("");
@@ -1603,9 +1626,9 @@ export default function EmployeeDashboard() {
           const loadedTickets = (Array.isArray(arr) ? arr : [])
             .map((item: any) =>
               item &&
-              typeof item === "object" &&
-              item.ticket &&
-              typeof item.ticket === "object"
+                typeof item === "object" &&
+                item.ticket &&
+                typeof item.ticket === "object"
                 ? item.ticket
                 : item
             )
@@ -1616,7 +1639,7 @@ export default function EmployeeDashboard() {
               isTicketAssignedToEmployee(t, normalizedEmpData) ||
               isTicketCreatedByEmployee(t, normalizedEmpData) ||
               toScalarId(t?.employee?.id) ===
-                toScalarId(normalizedEmpData?.id)
+              toScalarId(normalizedEmpData?.id)
             );
           });
 
@@ -1649,11 +1672,15 @@ export default function EmployeeDashboard() {
           if (parsed && (parsed.remaining !== undefined || parsed.used !== undefined)) {
             leaveBalance = parsed;
           }
-        } catch {}
+        } catch { }
       }
       if (!leaveBalance) {
         try {
-          const generalBalRes = await fetch(`${API_URL}/api/leave-balance/`, { headers: getAuthHeader() });
+          const currentYear = new Date().getFullYear();
+          const generalBalRes = await fetch(
+            `${API_URL}/api/leave-balance/?year=${currentYear}`,
+            { headers: getAuthHeader() }
+          );
           if (generalBalRes.ok) {
             const data = await generalBalRes.json().catch(() => null);
             const parsed = Array.isArray(data) ? data[0] : data;
@@ -1661,20 +1688,41 @@ export default function EmployeeDashboard() {
               leaveBalance = parsed;
             }
           }
-        } catch {}
+        } catch { }
       }
 
       const approvedLeaves = leavesData.filter((l) => l.status === "approved");
-      const countLeaveDays = (items: LeaveRequest[]) =>
-        items.reduce((sum, leave) => {
-          const start = leave?.start_date ? new Date(leave.start_date) : null;
-          const end = leave?.end_date ? new Date(leave.end_date) : null;
-          if (!start || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-            return sum;
-          }
-          const diff = Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-          return sum + (diff > 0 ? diff : 0);
-        }, 0);
+      const countLeaveDays = (items: LeaveRequest[]) => items.reduce((sum, leave) => {
+        const start = leave?.start_date ? new Date(leave.start_date) : null;
+        const end = leave?.end_date ? new Date(leave.end_date) : null;
+
+        if (
+          !start ||
+          !end ||
+          Number.isNaN(start.getTime()) ||
+          Number.isNaN(end.getTime())
+        ) {
+          return sum;
+        }
+
+        const diff =
+          Math.floor(
+            (end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)
+          ) + 1;
+
+        if (diff <= 0) return sum;
+
+        // A single-day half-day leave counts as 0.5.
+        if (
+          diff === 1 &&
+          (leave.session === "first_half" ||
+            leave.session === "second_half")
+        ) {
+          return sum + 0.5;
+        }
+
+        return sum + diff;
+      }, 0);
 
       const pendingCount =
         leavesData.filter((l) => l.status === "pending").length +
@@ -1695,8 +1743,9 @@ export default function EmployeeDashboard() {
       const usedThisYear = countLeaveDays(thisYearApprovedLeaves);
 
       const calculatedStats: DashboardStats = {
+        total_paid_entitlement: leaveBalance?.total ?? 16,
         total_leaves_taken: leaveBalance?.used ?? usedThisYear,
-        leaves_remaining: leaveBalance?.remaining ?? Math.max(24 - usedThisYear, 0),
+        leaves_remaining: leaveBalance?.remaining ?? Math.max(16 - usedThisYear, 0),
         pending_requests: pendingCount,
         approved_overtime_hours: approvedOT,
         verified_documents: verifiedDocs.length,
@@ -1728,108 +1777,108 @@ export default function EmployeeDashboard() {
     router,
   ]);
 
-  
+
   const fetchEmployeeTickets = useCallback(async () => {
-  if (!employee?.id || ticketsLoaded || ticketsLoading) return;
+    if (!employee?.id || ticketsLoaded || ticketsLoading) return;
 
-  setTicketsLoading(true);
+    setTicketsLoading(true);
 
-  try {
-    const res = await fetch(
-      `${API_URL}/api/employee-tickets/?employee=${encodeURIComponent(
-        String(employee.id)
-      )}`,
-      { headers: getAuthHeader() }
-    );
+    try {
+      const res = await fetch(
+        `${API_URL}/api/employee-tickets/?employee=${encodeURIComponent(
+          String(employee.id)
+        )}`,
+        { headers: getAuthHeader() }
+      );
 
-    if (!res.ok) {
-      throw new Error("Failed to load tickets");
+      if (!res.ok) {
+        throw new Error("Failed to load tickets");
+      }
+
+      const raw = await res.json().catch(() => null);
+      const arr = Array.isArray(raw) ? raw : raw?.results || [];
+
+      const loadedTickets = arr
+        .map((item: any) =>
+          item?.ticket && typeof item.ticket === "object"
+            ? item.ticket
+            : item
+        )
+        .filter((item: any) => item && typeof item === "object");
+
+      const filteredTickets = loadedTickets.filter((t: any) =>
+        isTicketAssignedToEmployee(t, employee) ||
+        isTicketCreatedByEmployee(t, employee) ||
+        toScalarId(t?.employee?.id) === toScalarId(employee.id)
+      );
+
+      setEmployeeTickets(filteredTickets);
+      setTicketsLoaded(true);
+    } catch (error) {
+      console.error("Error fetching employee tickets:", error);
+    } finally {
+      setTicketsLoading(false);
     }
-
-    const raw = await res.json().catch(() => null);
-    const arr = Array.isArray(raw) ? raw : raw?.results || [];
-
-    const loadedTickets = arr
-      .map((item: any) =>
-        item?.ticket && typeof item.ticket === "object"
-          ? item.ticket
-          : item
-      )
-      .filter((item: any) => item && typeof item === "object");
-
-    const filteredTickets = loadedTickets.filter((t: any) =>
-      isTicketAssignedToEmployee(t, employee) ||
-      isTicketCreatedByEmployee(t, employee) ||
-      toScalarId(t?.employee?.id) === toScalarId(employee.id)
-    );
-
-    setEmployeeTickets(filteredTickets);
-    setTicketsLoaded(true);
-  } catch (error) {
-    console.error("Error fetching employee tickets:", error);
-  } finally {
-    setTicketsLoading(false);
-  }
   }, [
-  employee,
-  ticketsLoaded,
-  ticketsLoading,
-  getAuthHeader,
-]);
+    employee,
+    ticketsLoaded,
+    ticketsLoading,
+    getAuthHeader,
+  ]);
 
 
-const fetchEmployeeProjects = useCallback(async () => {
-  if (!employee || projectsLoaded || projectsLoading) return;
+  const fetchEmployeeProjects = useCallback(async () => {
+    if (!employee || projectsLoaded || projectsLoading) return;
 
-  setProjectsLoading(true);
+    setProjectsLoading(true);
 
-  try {
-    const res = await fetch(`${API_URL}/api/private-projects/`, {
-      headers: getAuthHeader(),
-    });
+    try {
+      const res = await fetch(`${API_URL}/api/private-projects/`, {
+        headers: getAuthHeader(),
+      });
 
-    if (!res.ok) {
-      throw new Error("Failed to load private projects");
+      if (!res.ok) {
+        throw new Error("Failed to load private projects");
+      }
+
+      const raw = await res.json();
+      const list = Array.isArray(raw) ? raw : raw?.results || [];
+
+      setEmployeeProjects(list);
+
+      let projectId = getCurrentProjectIdFromEmployee(employee) || "";
+
+      if (
+        !projectId ||
+        !list.some((p: any) => String(p.id) === String(projectId))
+      ) {
+        projectId = list.length ? String(list[0].id) : "";
+      }
+
+      setSelectedPrivateProjectId(projectId);
+      setSelectedProjectId(projectId);
+
+      if (projectId) {
+        await loadWorkPlanForProject(projectId, employee);
+      } else {
+        setPrivateProjectData(null);
+        setPrivateProjectTickets([]);
+        setMyAssignment(null);
+      }
+
+      setProjectsLoaded(true);
+    } catch (error) {
+      console.error("Error fetching private projects:", error);
+    } finally {
+      setProjectsLoading(false);
     }
-
-    const raw = await res.json();
-    const list = Array.isArray(raw) ? raw : raw?.results || [];
-
-    setEmployeeProjects(list);
-
-    let projectId = getCurrentProjectIdFromEmployee(employee) || "";
-
-    if (
-      !projectId ||
-      !list.some((p: any) => String(p.id) === String(projectId))
-    ) {
-      projectId = list.length ? String(list[0].id) : "";
-    }
-
-    setSelectedPrivateProjectId(projectId);
-    setSelectedProjectId(projectId);
-
-    if (projectId) {
-      await loadWorkPlanForProject(projectId, employee);
-    } else {
-      setPrivateProjectData(null);
-      setPrivateProjectTickets([]);
-      setMyAssignment(null);
-    }
-
-    setProjectsLoaded(true);
-  } catch (error) {
-    console.error("Error fetching private projects:", error);
-  } finally {
-    setProjectsLoading(false);
-  }
-}, [
-  employee,
-  projectsLoaded,
-  projectsLoading,
-  getAuthHeader,
-  loadWorkPlanForProject,
-]);
+  }, [
+    employee,
+    projectsLoaded,
+    projectsLoading,
+    getAuthHeader,
+    loadWorkPlanForProject,
+  ]);
 
 
 
@@ -1871,11 +1920,71 @@ const fetchEmployeeProjects = useCallback(async () => {
     setDailyUpdateDate(new Date().toISOString().slice(0, 10));
   }, [dailyUpdateDate]);
 
+  useEffect(() => {
+    if (authLoading || isLoggingOut || !user) return;
+
+    const checkForNewYear = async () => {
+      const currentYear = new Date().getFullYear();
+      const storedYear = Number(sessionStorage.getItem("dashboardYear"));
+
+      if (!storedYear) {
+        sessionStorage.setItem("dashboardYear", String(currentYear));
+        return;
+      }
+
+      // if (storedYear !== currentYear) {
+      //   sessionStorage.setItem("dashboardYear", String(currentYear));
+      //   fetchDashboardData();
+      // }
+
+      if (storedYear !== currentYear) {
+        sessionStorage.setItem("dashboardYear", String(currentYear));
+        await fetchDashboardData();
+      }
+    };
+
+    checkForNewYear();
+
+    const intervalId = window.setInterval(checkForNewYear, 60 * 1000);
+
+    return () => window.clearInterval(intervalId);
+  }, [authLoading, isLoggingOut, user, fetchDashboardData]);
   // --------------------------------------------------------------------
   // Form handlers restored from original
   // --------------------------------------------------------------------
   const submitLeave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errors = {
+      leave_type: leaveForm.leave_type ? "" : "Please select a Leave Type.",
+      start_date: leaveForm.start_date ? "" : "Please select a Start Date.",
+      end_date: leaveForm.end_date ? "" : "Please select an End Date.",
+      session: leaveForm.session ? "" : "Please select a Leave Session.",
+      reason: leaveForm.reason.trim() ? "" : "Please enter a Reason for leave.",
+    };
+
+    if (
+      leaveForm.start_date &&
+      leaveForm.end_date &&
+      leaveForm.end_date < leaveForm.start_date
+    ) {
+      errors.end_date = "End Date cannot be before Start Date.";
+    }
+
+    if (
+      leaveForm.session !== "full_day" &&
+      leaveForm.session !== "" &&
+      leaveForm.start_date &&
+      leaveForm.end_date &&
+      leaveForm.start_date !== leaveForm.end_date
+    ) {
+      errors.session = "Half-day leave can only be requested for one date.";
+    }
+
+    setLeaveErrors(errors);
+
+    if (Object.values(errors).some((error) => error !== "")) {
+      return;
+    }
     if (!employee) return;
     setSubmittingAction("leave");
     try {
@@ -1892,7 +2001,9 @@ const fetchEmployeeProjects = useCallback(async () => {
         alert(data?.detail || "Failed to submit leave request");
         return;
       }
-      setLeaveForm({ leave_type: "sick", start_date: "", end_date: "", reason: "" });
+      alert("Your leave request has been successfully sent!");
+      setLeaveForm({ leave_type: "" as LeaveRequest["leave_type"], start_date: "", end_date: "", session: "", reason: "" });
+      setLeaveErrors({ leave_type: "", start_date: "", end_date: "", session: "", reason: "", });
       await fetchDashboardData();
     } catch (error) {
       console.error(error);
@@ -2169,22 +2280,22 @@ const fetchEmployeeProjects = useCallback(async () => {
   }, [getAuthHeader]);
 
   useEffect(() => {
-  if (activeTab === "tickets") {
-    fetchEmployeeTickets();
-  }
+    if (activeTab === "tickets") {
+      fetchEmployeeTickets();
+    }
 
-  if (activeTab === "projects") {
-    fetchEmployeeProjects();
-  }
+    if (activeTab === "projects") {
+      fetchEmployeeProjects();
+    }
 
-  if (activeTab === "daily-reports") {
-    fetchEmployeeTickets();
-  }
-}, [
-  activeTab,
-  fetchEmployeeTickets,
-  fetchEmployeeProjects,
-]);
+    if (activeTab === "daily-reports") {
+      fetchEmployeeTickets();
+    }
+  }, [
+    activeTab,
+    fetchEmployeeTickets,
+    fetchEmployeeProjects,
+  ]);
 
   useEffect(() => {
     if (activeTab === "daily-reports") {
@@ -2433,44 +2544,60 @@ const fetchEmployeeProjects = useCallback(async () => {
 
         {/* Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <div className="w-full overflow-x-auto">
-            <TabsList className="grid w-full min-w-[360px] grid-cols-4 bg-gray-100 p-1 rounded-lg">
-              <TabsTrigger value="profile">Profile</TabsTrigger>
-              {/* <TabsTrigger value="leaves">Leaves</TabsTrigger> */}
-              {/* <TabsTrigger value="overtime">Overtime</TabsTrigger> */}
-              {/* <TabsTrigger value="documents">Documents</TabsTrigger> */}
-              <TabsTrigger value="tickets" className="relative flex items-center justify-center gap-1.5">
-                <span>Tickets</span>
-                {ticketCounts.total > 0 && (
-                  <span className="inline-flex items-center justify-center rounded-full bg-indigo-600 px-1.5 py-0.2 text-[10px] font-bold text-white">
-                    {ticketCounts.total}
-                  </span>
-                )}
-              </TabsTrigger>
-              <TabsTrigger value="projects" className="relative flex items-center justify-center gap-1.5">
-                <span>Private Projects</span>
-                {employeeProjects.length > 0 && (
-                  <span className="inline-flex items-center justify-center rounded-full bg-blue-600 px-1.5 py-0.2 text-[10px] font-bold text-white">
-                    {employeeProjects.length}
-                  </span>
-                )}
-              </TabsTrigger>
-              <TabsTrigger value="daily-reports" className="relative flex items-center justify-center gap-1.5">
-                <span>Daily Report</span>
-                {dailyReports.length > 0 && (
-                  <span className="inline-flex items-center justify-center rounded-full bg-emerald-600 px-1.5 py-0.2 text-[10px] font-bold text-white">
-                    {dailyReports.length}
-                  </span>
-                )}
-              </TabsTrigger>
-              {/* <TabsTrigger value="summary">Summary</TabsTrigger> */}
-            </TabsList>
-          </div>
+          <TabsList className="grid w-full grid-cols-5 bg-gray-100 p-1 rounded-lg h-auto">
+            <TabsTrigger value="profile" className="min-w-0 px-1 text-xs sm:text-sm">
+              Profile
+            </TabsTrigger>
+
+            <TabsTrigger value="leaves" className="min-w-0 px-1 text-xs sm:text-sm">
+              Leaves
+            </TabsTrigger>
+
+            {/* <TabsTrigger value="overtime">Overtime</TabsTrigger> */}
+            {/* <TabsTrigger value="documents">Documents</TabsTrigger> */}
+
+            <TabsTrigger
+              value="tickets"
+              className="min-w-0 px-1 text-xs sm:text-sm flex items-center justify-center gap-1"
+            >
+              <span>Tickets</span>
+              {ticketCounts.total > 0 && (
+                <span className="inline-flex items-center justify-center rounded-full bg-indigo-600 px-1.5 py-0.2 text-[10px] font-bold text-white">
+                  {ticketCounts.total}
+                </span>
+              )}
+            </TabsTrigger>
+
+            <TabsTrigger
+              value="projects"
+              className="min-w-0 px-1 text-xs sm:text-sm flex items-center justify-center gap-1"
+            >
+              <span>Private Projects</span>
+              {employeeProjects.length > 0 && (
+                <span className="inline-flex items-center justify-center rounded-full bg-blue-600 px-1.5 py-0.2 text-[10px] font-bold text-white">
+                  {employeeProjects.length}
+                </span>
+              )}
+            </TabsTrigger>
+
+            <TabsTrigger
+              value="daily-reports"
+              className="min-w-0 px-1 text-xs sm:text-sm flex items-center justify-center gap-1"
+            >
+              <span>Daily Report</span>
+              {dailyReports.length > 0 && (
+                <span className="inline-flex items-center justify-center rounded-full bg-emerald-600 px-1.5 py-0.2 text-[10px] font-bold text-white">
+                  {dailyReports.length}
+                </span>
+              )}
+            </TabsTrigger>
+
+            {/* <TabsTrigger value="summary">Summary</TabsTrigger> */}
+          </TabsList>
 
           {/* Profile Tab */}
           <TabsContent value="profile" className="space-y-6">
-            <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-            <Card className="h-full rounded-2xl border-slate-200 shadow-sm">
+            <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <CardTitle>Employee Profile</CardTitle>
                 {!editMode ? (
@@ -2528,18 +2655,6 @@ const fetchEmployeeProjects = useCallback(async () => {
                       editable: false,
                     },
                     {
-                      label: "Department",
-                      key: "department",
-                      editable: false,
-                      value: (employee as any).department || (employee as any).department_name,
-                    },
-                    {
-                      label: "Joining Date",
-                      key: "joining_date",
-                      editable: false,
-                      value: (employee as any).joining_date || (employee as any).date_of_joining || (employee as any).join_date || (employee as any).hire_date,
-                    },
-                    {
                       label: "Location",
                       key: "location",
                       editable: editMode,
@@ -2585,14 +2700,77 @@ const fetchEmployeeProjects = useCallback(async () => {
                 </div>
               </CardContent>
             </Card>
-            <AttendancePanel fetcher={authFetch} onRecorded={() => setAttendanceRevision(current => current + 1)} />
-            </div>
-            <AttendanceHistory fetcher={authFetch} attendanceRevision={attendanceRevision} />
-            <ChangePasswordCard />
           </TabsContent>
 
           {/* Leaves Tab - hidden for now */}
-          {false && (<TabsContent value="leaves">
+          {/* <TabsContent value="leaves">
+            <div className="grid lg:grid-cols-2 gap-6"> */}
+          <TabsContent value="leaves">
+            {/* Annual Leave Summary */}
+            <Card className="mb-6">
+              <CardHeader>
+                <CardTitle>Annual Leave Summary - {new Date().getFullYear()}</CardTitle>
+              </CardHeader>
+
+              <CardContent>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+
+                  <div className="rounded-lg bg-blue-50 p-4">
+                    <p className="text-sm text-gray-600">Total Entitlement</p>
+                    <p className="text-2xl font-bold text-blue-700">
+                      {stats.total_paid_entitlement}
+                    </p>
+                    <p className="text-xs text-gray-500">Days per year</p>
+                  </div>
+
+                  <div className="rounded-lg bg-green-50 p-4">
+                    <p className="text-sm text-gray-600">Approved Leave</p>
+                    <p className="text-2xl font-bold text-green-700">
+                      {stats.total_leaves_taken}
+                    </p>
+                    <p className="text-xs text-gray-500">Days taken</p>
+                  </div>
+
+                  <div className="rounded-lg bg-yellow-50 p-4">
+                    <p className="text-sm text-gray-600">Pending Requests</p>
+                    <p className="text-2xl font-bold text-yellow-700">
+                      {leaveRequests.filter((l) => l.status === "pending").length}
+                    </p>
+                    <p className="text-xs text-gray-500">Awaiting approval</p>
+                  </div>
+
+                  <div className="rounded-lg bg-purple-50 p-4">
+                    <p className="text-sm text-gray-600">Remaining Balance</p>
+                    <p className="text-2xl font-bold text-purple-700">
+                      {stats.leaves_remaining}
+                    </p>
+                    <p className="text-xs text-gray-500">Days available</p>
+                  </div>
+
+                </div>
+                {stats.leaves_remaining <= 0 && (
+                  <div className="mt-4 rounded-lg border border-orange-200 bg-orange-50 p-4">
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="w-5 h-5 text-orange-600 mt-0.5" />
+                      <div>
+                        <p className="font-semibold text-orange-800">
+                          Paid Leave Entitlement Exhausted
+                        </p>
+                        <p className="text-sm text-orange-700 mt-1">
+                          You have used all your paid leave days for this calendar year.
+                          Any additional request submitted as Paid Leave will be treated
+                          as Unpaid Leave upon approval.
+                        </p>
+                        <p className="text-xs text-orange-600 mt-2">
+                          Your paid leave entitlement will renew to 16 days on January 1.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
             <div className="grid lg:grid-cols-2 gap-6">
               <Card>
                 <CardHeader>
@@ -2601,7 +2779,7 @@ const fetchEmployeeProjects = useCallback(async () => {
                 <CardContent>
                   <form onSubmit={submitLeave} className="space-y-4">
                     <div>
-                      <Label>Leave Type</Label>
+                      <Label>Leave Type<span className="text-red-500">*</span></Label>
                       <select
                         value={leaveForm.leave_type}
                         onChange={(e) =>
@@ -2612,50 +2790,97 @@ const fetchEmployeeProjects = useCallback(async () => {
                         }
                         className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm mt-1"
                       >
-                        <option value="sick">Sick</option>
-                        <option value="casual">Casual</option>
-                        <option value="earned">Earned</option>
-                        <option value="other">Other</option>
+                        <option value="">Select Leave Type</option>
+                        <option value="paid">Paid</option>
+                        <option value="unpaid">Unpaid</option>
+                        {/* <option value="earned">Earned</option>
+                        <option value="other">Other</option> */}
                       </select>
+                      {leaveErrors.leave_type && (<p className="text-sm text-red-500 mt-1">{leaveErrors.leave_type}</p>)}
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       <div>
-                        <Label>Start Date</Label>
-                        <Input
-                          type="date"
+                        <Label>Start Date<span className="text-red-500">*</span></Label>
+                        <DatePicker
                           value={leaveForm.start_date}
-                          onChange={(e) =>
-                            setLeaveForm((prev) => ({ ...prev, start_date: e.target.value }))
+                          onChange={(newStartDate) =>
+                            setLeaveForm((prev) => ({
+                              ...prev,
+                              start_date: newStartDate,
+                              end_date: "",
+                            }))
                           }
-                          className="mt-1"
                         />
+                        {leaveErrors.start_date && (<p className="text-sm text-red-500 mt-1">{leaveErrors.start_date}</p>)}
                       </div>
                       <div>
-                        <Label>End Date</Label>
-                        <Input
-                          type="date"
+                        <Label>End Date<span className="text-red-500">*</span></Label>
+                        <DatePicker
                           value={leaveForm.end_date}
-                          onChange={(e) =>
-                            setLeaveForm((prev) => ({ ...prev, end_date: e.target.value }))
+                          minDate={leaveForm.start_date}
+                          onChange={(newEndDate) =>
+                            setLeaveForm((prev) => ({
+                              ...prev,
+                              end_date: newEndDate,
+                            }))
                           }
-                          className="mt-1"
                         />
+                        {leaveErrors.end_date && (<p className="text-sm text-red-500 mt-1">{leaveErrors.end_date}</p>)}
+                      </div>
+                      <div>
+                        <Label>Leave Session<span className="text-red-500">*</span></Label>
+                        <select
+                          value={leaveForm.session}
+                          onChange={(e) =>
+                            setLeaveForm((prev) => ({
+                              ...prev,
+                              session: e.target.value,
+                            }))
+                          }
+                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm mt-1"
+                        >
+                          <option value="">Select Leave Session</option>
+                          <option value="full_day">Full Day</option>
+                          <option value="first_half">First Half</option>
+                          <option value="second_half">Second Half</option>
+                        </select>
+                        {leaveErrors.session && (<p className="text-sm text-red-500 mt-1">{leaveErrors.session}</p>)}
                       </div>
                     </div>
+
                     <div className="text-sm text-gray-600">
                       Total Days:{" "}
                       <span className="font-semibold text-gray-900">
-                        {calcInclusiveDays(leaveForm.start_date, leaveForm.end_date) || "-"}
-                      </span>
+                        {leaveForm.start_date && leaveForm.end_date && leaveForm.session ? leaveForm.start_date === leaveForm.end_date && leaveForm.session !== "full_day" ? 0.5 : calcInclusiveDays(leaveForm.start_date, leaveForm.end_date) || "-" : "-"} </span>
                     </div>
                     <div>
-                      <Label>Reason</Label>
+                      <Label>
+                        Reason <span className="text-red-500">*</span>
+                      </Label>
+
                       <Textarea
                         value={leaveForm.reason}
-                        onChange={(e) => setLeaveForm((prev) => ({ ...prev, reason: e.target.value }))}
+                        onChange={(e) =>
+                          setLeaveForm((prev) => ({
+                            ...prev,
+                            reason: e.target.value.slice(0, 200),
+                          }))
+                        }
                         className="mt-1"
                         rows={4}
+                        maxLength={200}
+                        placeholder="Enter reason for leave (maximum 200 characters)"
                       />
+                      {leaveErrors.reason && (<p className="text-sm text-red-500 mt-1">{leaveErrors.reason}</p>)}
+                      <div className="flex justify-between mt-1">
+                        <span className="text-xs text-gray-500">
+                          Maximum 200 characters
+                        </span>
+
+                        <span className="text-xs text-gray-500">
+                          {leaveForm.reason.length}/200
+                        </span>
+                      </div>
                     </div>
                     <Button
                       type="submit"
@@ -2697,13 +2922,12 @@ const fetchEmployeeProjects = useCallback(async () => {
                               </div>
                               <div className="flex flex-col items-end gap-2">
                                 <Badge
-                                  className={`${
-                                    request.status === "approved"
-                                      ? "bg-green-500"
-                                      : request.status === "rejected"
-                                        ? "bg-red-500"
-                                        : "bg-yellow-500"
-                                  }`}
+                                  className={`${request.status === "approved"
+                                    ? "bg-green-500"
+                                    : request.status === "rejected"
+                                      ? "bg-red-500"
+                                      : "bg-yellow-500"
+                                    }`}
                                 >
                                   {request.status}
                                 </Badge>
@@ -2795,7 +3019,7 @@ const fetchEmployeeProjects = useCallback(async () => {
               })()}
             </div>
           </TabsContent>
-          )}
+
 
           {/* Overtime Tab - hidden for now */}
           {false && (<TabsContent value="overtime">
@@ -2898,13 +3122,12 @@ const fetchEmployeeProjects = useCallback(async () => {
                               </div>
                               <div className="flex flex-col items-end gap-2">
                                 <Badge
-                                  className={`${
-                                    request.status === "approved"
-                                      ? "bg-green-500"
-                                      : request.status === "rejected"
-                                        ? "bg-red-500"
-                                        : "bg-yellow-500"
-                                  }`}
+                                  className={`${request.status === "approved"
+                                    ? "bg-green-500"
+                                    : request.status === "rejected"
+                                      ? "bg-red-500"
+                                      : "bg-yellow-500"
+                                    }`}
                                 >
                                   {request.status}
                                 </Badge>
@@ -3012,13 +3235,12 @@ const fetchEmployeeProjects = useCallback(async () => {
                                 )}
                               </div>
                               <Badge
-                                className={`${
-                                  doc.status === "verified"
-                                    ? "bg-green-500"
-                                    : doc.status === "rejected"
-                                      ? "bg-red-500"
-                                      : "bg-yellow-500"
-                                }`}
+                                className={`${doc.status === "verified"
+                                  ? "bg-green-500"
+                                  : doc.status === "rejected"
+                                    ? "bg-red-500"
+                                    : "bg-yellow-500"
+                                  }`}
                               >
                                 {doc.status}
                               </Badge>
@@ -3072,20 +3294,18 @@ const fetchEmployeeProjects = useCallback(async () => {
                         setTicketTabFilter("all");
                         setTicketPage(1);
                       }}
-                      className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                        ticketTabFilter === "all"
-                          ? "bg-indigo-600 text-white shadow-sm"
-                          : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                      }`}
+                      className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${ticketTabFilter === "all"
+                        ? "bg-indigo-600 text-white shadow-sm"
+                        : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                        }`}
                     >
                       <Ticket className="h-3.5 w-3.5" />
                       <span>Active Tickets</span>
                       <span
-                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-                          ticketTabFilter === "all"
-                            ? "bg-white/25 text-white"
-                            : "bg-gray-200 text-gray-800"
-                        }`}
+                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${ticketTabFilter === "all"
+                          ? "bg-white/25 text-white"
+                          : "bg-gray-200 text-gray-800"
+                          }`}
                       >
                         {ticketCounts.activeTotal}
                       </span>
@@ -3097,20 +3317,18 @@ const fetchEmployeeProjects = useCallback(async () => {
                         setTicketTabFilter("assigned");
                         setTicketPage(1);
                       }}
-                      className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                        ticketTabFilter === "assigned"
-                          ? "bg-indigo-600 text-white shadow-sm"
-                          : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                      }`}
+                      className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${ticketTabFilter === "assigned"
+                        ? "bg-indigo-600 text-white shadow-sm"
+                        : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                        }`}
                     >
                       <Tag className="h-3.5 w-3.5" />
                       <span>Assigned to me</span>
                       <span
-                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-                          ticketTabFilter === "assigned"
-                            ? "bg-white/25 text-white"
-                            : "bg-gray-200 text-gray-800"
-                        }`}
+                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${ticketTabFilter === "assigned"
+                          ? "bg-white/25 text-white"
+                          : "bg-gray-200 text-gray-800"
+                          }`}
                       >
                         {ticketCounts.assigned}
                       </span>
@@ -3122,20 +3340,18 @@ const fetchEmployeeProjects = useCallback(async () => {
                         setTicketTabFilter("created");
                         setTicketPage(1);
                       }}
-                      className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                        ticketTabFilter === "created"
-                          ? "bg-indigo-600 text-white shadow-sm"
-                          : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                      }`}
+                      className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${ticketTabFilter === "created"
+                        ? "bg-indigo-600 text-white shadow-sm"
+                        : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                        }`}
                     >
                       <Users className="h-3.5 w-3.5" />
                       <span>Created by me</span>
                       <span
-                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-                          ticketTabFilter === "created"
-                            ? "bg-white/25 text-white"
-                            : "bg-gray-200 text-gray-800"
-                        }`}
+                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${ticketTabFilter === "created"
+                          ? "bg-white/25 text-white"
+                          : "bg-gray-200 text-gray-800"
+                          }`}
                       >
                         {ticketCounts.created}
                       </span>
@@ -3147,20 +3363,18 @@ const fetchEmployeeProjects = useCallback(async () => {
                         setTicketTabFilter("closed");
                         setTicketPage(1);
                       }}
-                      className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                        ticketTabFilter === "closed"
-                          ? "bg-emerald-600 text-white shadow-sm"
-                          : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                      }`}
+                      className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${ticketTabFilter === "closed"
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                        }`}
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       <span>Closed Tickets</span>
                       <span
-                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-                          ticketTabFilter === "closed"
-                            ? "bg-white/25 text-white"
-                            : "bg-gray-200 text-gray-800"
-                        }`}
+                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${ticketTabFilter === "closed"
+                          ? "bg-white/25 text-white"
+                          : "bg-gray-200 text-gray-800"
+                          }`}
                       >
                         {ticketCounts.closed}
                       </span>
@@ -3211,10 +3425,10 @@ const fetchEmployeeProjects = useCallback(async () => {
                       {ticketTabFilter === "assigned"
                         ? "No tickets currently assigned to you"
                         : ticketTabFilter === "created"
-                        ? "No tickets created by you"
-                        : ticketTabFilter === "closed"
-                        ? "No closed tickets found"
-                        : "No active tickets found"}
+                          ? "No tickets created by you"
+                          : ticketTabFilter === "closed"
+                            ? "No closed tickets found"
+                            : "No active tickets found"}
                     </p>
                     <p className="mt-1 text-sm text-gray-400 max-w-md">
                       {ticketTabFilter === "assigned"
@@ -3259,165 +3473,164 @@ const fetchEmployeeProjects = useCallback(async () => {
                     <>
                       <div className="space-y-3">
                         {paginatedTickets.map((ticket: any) => {
-                      const ticketId = resolveTicketId(ticket);
-                      const status = normalizeTicketStatus(ticket?.status);
-                      const priority = normalizeTicketPriority(ticket?.priority);
-                      const title = cleanText(ticket?.title || ticket?.ticket_title || ticket?.subject || ticket?.Ticket_Title) || "Untitled ticket";
-                      const description = cleanText(ticket?.description || ticket?.details || "") || "No description provided.";
-                      const isAssigned = isTicketAssignedToEmployee(ticket, employee);
+                          const ticketId = resolveTicketId(ticket);
+                          const status = normalizeTicketStatus(ticket?.status);
+                          const priority = normalizeTicketPriority(ticket?.priority);
+                          const title = cleanText(ticket?.title || ticket?.ticket_title || ticket?.subject || ticket?.Ticket_Title) || "Untitled ticket";
+                          const description = cleanText(ticket?.description || ticket?.details || "") || "No description provided.";
+                          const isAssigned = isTicketAssignedToEmployee(ticket, employee);
 
-                      const assigneesDisplay = (() => {
-                        if (Array.isArray(ticket?.assignees) && ticket.assignees.length > 0) {
-                          return ticket.assignees
-                            .map((a: any) => (typeof a === "object" ? a.name || a.username || a.employee_id : String(a)))
-                            .filter(Boolean)
-                            .join(", ");
-                        }
-                        return cleanText(ticket?.assigned_to_name) || cleanText(ticket?.assigned_to?.name) || "";
-                      })();
+                          const assigneesDisplay = (() => {
+                            if (Array.isArray(ticket?.assignees) && ticket.assignees.length > 0) {
+                              return ticket.assignees
+                                .map((a: any) => (typeof a === "object" ? a.name || a.username || a.employee_id : String(a)))
+                                .filter(Boolean)
+                                .join(", ");
+                            }
+                            return cleanText(ticket?.assigned_to_name) || cleanText(ticket?.assigned_to?.name) || "";
+                          })();
 
-                      return (
-                        <div
-                          key={ticketId || `${title}-${Math.random()}`}
-                          onClick={() => openTicketView(ticket)}
-                          className={`group rounded-xl border p-4 shadow-sm transition-all cursor-pointer hover:border-indigo-400 hover:shadow-md ${
-                            isAssigned ? "border-indigo-100 bg-indigo-50/20 hover:bg-indigo-50/40" : "bg-white hover:bg-slate-50/80"
-                          }`}
-                        >
-                          <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-xs font-mono font-semibold text-gray-500">
-                                  {ticket?.ticket_number || ticket?.ticket_no || (ticketId ? `#${ticketId}` : "Ticket")}
-                                </span>
-                                {isAssigned && (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-semibold text-indigo-800 border border-indigo-200">
-                                    <Tag className="h-3 w-3" />
-                                    Assigned to you
-                                  </span>
-                                )}
-                                <Badge variant="outline" className={ticketStatusClass(status)}>
-                                  {ticketStatusLabel(status)}
-                                </Badge>
-                                <Badge variant="outline" className={ticketPriorityClass(priority)}>
-                                  {priority}
-                                </Badge>
-                                {ticket?.project?.name ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
-                                    <Briefcase className="h-3 w-3" />
-                                    {ticket.project.name}
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
-                                    No Project
-                                  </span>
-                                )}
-                              </div>
+                          return (
+                            <div
+                              key={ticketId || `${title}-${Math.random()}`}
+                              onClick={() => openTicketView(ticket)}
+                              className={`group rounded-xl border p-4 shadow-sm transition-all cursor-pointer hover:border-indigo-400 hover:shadow-md ${isAssigned ? "border-indigo-100 bg-indigo-50/20 hover:bg-indigo-50/40" : "bg-white hover:bg-slate-50/80"
+                                }`}
+                            >
+                              <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-mono font-semibold text-gray-500">
+                                      {ticket?.ticket_number || ticket?.ticket_no || (ticketId ? `#${ticketId}` : "Ticket")}
+                                    </span>
+                                    {isAssigned && (
+                                      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-semibold text-indigo-800 border border-indigo-200">
+                                        <Tag className="h-3 w-3" />
+                                        Assigned to you
+                                      </span>
+                                    )}
+                                    <Badge variant="outline" className={ticketStatusClass(status)}>
+                                      {ticketStatusLabel(status)}
+                                    </Badge>
+                                    <Badge variant="outline" className={ticketPriorityClass(priority)}>
+                                      {priority}
+                                    </Badge>
+                                    {ticket?.project?.name ? (
+                                      <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+                                        <Briefcase className="h-3 w-3" />
+                                        {ticket.project.name}
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+                                        No Project
+                                      </span>
+                                    )}
+                                  </div>
 
-                              <h3 className="mt-2 text-base font-semibold text-gray-900 group-hover:text-indigo-600 transition-colors">
-                                {title}
-                              </h3>
-                              <p className="mt-1 line-clamp-2 text-sm text-gray-600 leading-relaxed">
-                                {description}
-                              </p>
+                                  <h3 className="mt-2 text-base font-semibold text-gray-900 group-hover:text-indigo-600 transition-colors">
+                                    {title}
+                                  </h3>
+                                  <p className="mt-1 line-clamp-2 text-sm text-gray-600 leading-relaxed">
+                                    {description}
+                                  </p>
 
-                              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-gray-500">
-                                {ticket?.project?.name ? (
-                                  <span className="flex items-center gap-1">
-                                    <Briefcase className="h-3.5 w-3.5 text-indigo-500" />
-                                    <span>Project: <strong className="text-gray-700 font-medium">{ticket.project.name}</strong></span>
-                                  </span>
-                                ) : (
-                                  <span className="flex items-center gap-1 text-gray-400">
-                                    <Briefcase className="h-3.5 w-3.5 text-gray-400" />
-                                    <span>Direct Ticket (No Project)</span>
-                                  </span>
-                                )}
-                                <span className="flex items-center gap-1">
-                                  <Users className="h-3.5 w-3.5 text-gray-400" />
-                                  <span>Opened by <strong className="text-gray-700 font-medium">{getTicketOpenerLabel(ticket, employee)}</strong></span>
-                                </span>
-                                <span className="flex items-center gap-1">
-                                  <Clock className="h-3.5 w-3.5 text-gray-400" />
-                                  <span>{formatTicketDate(ticket?.created_at || ticket?.createdAt)}</span>
-                                </span>
-                                {assigneesDisplay && (
-                                  <span className="flex items-center gap-1">
-                                    <UserCheck className="h-3.5 w-3.5 text-indigo-500" />
-                                    <span>Assignee: <strong className="text-gray-700 font-medium">{assigneesDisplay}</strong></span>
-                                  </span>
-                                )}
+                                  <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-gray-500">
+                                    {ticket?.project?.name ? (
+                                      <span className="flex items-center gap-1">
+                                        <Briefcase className="h-3.5 w-3.5 text-indigo-500" />
+                                        <span>Project: <strong className="text-gray-700 font-medium">{ticket.project.name}</strong></span>
+                                      </span>
+                                    ) : (
+                                      <span className="flex items-center gap-1 text-gray-400">
+                                        <Briefcase className="h-3.5 w-3.5 text-gray-400" />
+                                        <span>Direct Ticket (No Project)</span>
+                                      </span>
+                                    )}
+                                    <span className="flex items-center gap-1">
+                                      <Users className="h-3.5 w-3.5 text-gray-400" />
+                                      <span>Opened by <strong className="text-gray-700 font-medium">{getTicketOpenerLabel(ticket, employee)}</strong></span>
+                                    </span>
+                                    <span className="flex items-center gap-1">
+                                      <Clock className="h-3.5 w-3.5 text-gray-400" />
+                                      <span>{formatTicketDate(ticket?.created_at || ticket?.createdAt)}</span>
+                                    </span>
+                                    {assigneesDisplay && (
+                                      <span className="flex items-center gap-1">
+                                        <UserCheck className="h-3.5 w-3.5 text-indigo-500" />
+                                        <span>Assignee: <strong className="text-gray-700 font-medium">{assigneesDisplay}</strong></span>
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 self-end xl:self-center">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="group-hover:border-indigo-400 group-hover:bg-indigo-50 group-hover:text-indigo-700 transition-colors pointer-events-none"
+                                  >
+                                    <Eye className="mr-1.5 h-4 w-4" />
+                                    View Issue
+                                  </Button>
+                                </div>
                               </div>
                             </div>
-
-                            <div className="flex items-center gap-2 self-end xl:self-center">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="group-hover:border-indigo-400 group-hover:bg-indigo-50 group-hover:text-indigo-700 transition-colors pointer-events-none"
-                              >
-                                <Eye className="mr-1.5 h-4 w-4" />
-                                View Issue
-                              </Button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Ticket Pagination Footer */}
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 mt-4 border-t border-gray-100">
-                    <p className="text-xs text-gray-500">
-                      Showing{" "}
-                      <span className="font-semibold text-gray-700">
-                        {totalTicketsCount === 0 ? 0 : (currentTicketPage - 1) * ticketPageSize + 1}
-                      </span>{" "}
-                      to{" "}
-                      <span className="font-semibold text-gray-700">
-                        {Math.min(currentTicketPage * ticketPageSize, totalTicketsCount)}
-                      </span>{" "}
-                      of{" "}
-                      <span className="font-semibold text-gray-700">
-                        {totalTicketsCount}
-                      </span>{" "}
-                      tickets
-                    </p>
-
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={currentTicketPage <= 1}
-                        onClick={() => setTicketPage((p) => Math.max(1, p - 1))}
-                        className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
-                      >
-                        <ChevronLeft className="w-3.5 h-3.5 mr-1" />
-                        Previous
-                      </Button>
-
-                      <div className="flex items-center px-3 py-1 text-xs font-medium text-gray-700 bg-white border border-gray-200 rounded-md">
-                        <span>
-                          Page {currentTicketPage} of {totalTicketPages}
-                        </span>
+                          );
+                        })}
                       </div>
 
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={currentTicketPage >= totalTicketPages}
-                        onClick={() => setTicketPage((p) => Math.min(totalTicketPages, p + 1))}
-                        className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
-                      >
-                        Next
-                        <ChevronRight className="w-3.5 h-3.5 ml-1" />
-                      </Button>
-                    </div>
-                  </div>
-                </>
-              );
-            })()}
-          </CardContent>
+                      {/* Ticket Pagination Footer */}
+                      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 mt-4 border-t border-gray-100">
+                        <p className="text-xs text-gray-500">
+                          Showing{" "}
+                          <span className="font-semibold text-gray-700">
+                            {totalTicketsCount === 0 ? 0 : (currentTicketPage - 1) * ticketPageSize + 1}
+                          </span>{" "}
+                          to{" "}
+                          <span className="font-semibold text-gray-700">
+                            {Math.min(currentTicketPage * ticketPageSize, totalTicketsCount)}
+                          </span>{" "}
+                          of{" "}
+                          <span className="font-semibold text-gray-700">
+                            {totalTicketsCount}
+                          </span>{" "}
+                          tickets
+                        </p>
+
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={currentTicketPage <= 1}
+                            onClick={() => setTicketPage((p) => Math.max(1, p - 1))}
+                            className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                            Previous
+                          </Button>
+
+                          <div className="flex items-center px-3 py-1 text-xs font-medium text-gray-700 bg-white border border-gray-200 rounded-md">
+                            <span>
+                              Page {currentTicketPage} of {totalTicketPages}
+                            </span>
+                          </div>
+
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={currentTicketPage >= totalTicketPages}
+                            onClick={() => setTicketPage((p) => Math.min(totalTicketPages, p + 1))}
+                            className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
+                          >
+                            Next
+                            <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                          </Button>
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
+              </CardContent>
             </Card>
 
             {/* Ticket View Modal */}
@@ -3514,7 +3727,7 @@ const fetchEmployeeProjects = useCallback(async () => {
                               </div>
                             ) : (
                               comments.map((comment: any, index: number) => {
-                                
+
                                 const commentId = String(
                                   comment?.id ?? `${ticketId}-${index}`
                                 );
@@ -3587,7 +3800,7 @@ const fetchEmployeeProjects = useCallback(async () => {
 
                                             {isMenuOpen && (
                                               <div className="absolute right-0 top-full z-50 mt-1 min-w-[150px] overflow-hidden rounded-lg border bg-white shadow-lg">
-                                                
+
                                                 {/* EDIT */}
                                                 {canEdit && (
                                                   <button
@@ -3667,7 +3880,7 @@ const fetchEmployeeProjects = useCallback(async () => {
                                           rows={4}
                                           disabled={
                                             commentUpdateSavingById[
-                                              commentId
+                                            commentId
                                             ] === true
                                           }
                                         />
@@ -3679,7 +3892,7 @@ const fetchEmployeeProjects = useCallback(async () => {
                                             size="sm"
                                             disabled={
                                               commentUpdateSavingById[
-                                                commentId
+                                              commentId
                                               ] === true
                                             }
                                             onClick={() => {
@@ -3706,7 +3919,7 @@ const fetchEmployeeProjects = useCallback(async () => {
                                             size="sm"
                                             disabled={
                                               commentUpdateSavingById[
-                                                commentId
+                                              commentId
                                               ] === true ||
                                               !editingText.trim()
                                             }
@@ -4118,7 +4331,7 @@ const fetchEmployeeProjects = useCallback(async () => {
                         setEmployeeProjects(pList);
                         setProjectPage(1);
                       }
-                    } catch {}
+                    } catch { }
                   }}
                 >
                   <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
@@ -4156,124 +4369,124 @@ const fetchEmployeeProjects = useCallback(async () => {
                           </thead>
                           <tbody className="divide-y divide-gray-100">
                             {paginatedProjects.map((proj: any) => {
-                          const pId = String(proj.id);
-                          const pName = proj.project_name || proj.title || proj.name || `Project #${pId}`;
-                          const pStatus = String(proj.status || "ongoing").toLowerCase();
-                          const pTickets = Array.isArray(proj.tickets) ? proj.tickets : [];
-                          const myTicketsCount = pTickets.filter((t: any) => isTicketAssignedToEmployee(t, employee)).length;
-                          const displayTicketCount = myTicketsCount > 0 ? myTicketsCount : pTickets.length;
+                              const pId = String(proj.id);
+                              const pName = proj.project_name || proj.title || proj.name || `Project #${pId}`;
+                              const pStatus = String(proj.status || "ongoing").toLowerCase();
+                              const pTickets = Array.isArray(proj.tickets) ? proj.tickets : [];
+                              const myTicketsCount = pTickets.filter((t: any) => isTicketAssignedToEmployee(t, employee)).length;
+                              const displayTicketCount = myTicketsCount > 0 ? myTicketsCount : pTickets.length;
 
-                          const statusBadgeClass =
-                            pStatus === "ongoing" || pStatus === "active"
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                              : pStatus === "completed"
-                              ? "border-blue-200 bg-blue-50 text-blue-700"
-                              : "border-amber-200 bg-amber-50 text-amber-700";
+                              const statusBadgeClass =
+                                pStatus === "ongoing" || pStatus === "active"
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                  : pStatus === "completed"
+                                    ? "border-blue-200 bg-blue-50 text-blue-700"
+                                    : "border-amber-200 bg-amber-50 text-amber-700";
 
-                          return (
-                            <tr
-                              key={pId}
-                              className="transition-colors hover:bg-blue-50/50 cursor-pointer group"
-                              onClick={() => router.push(`/employee/private-projects/${pId}`)}
-                            >
-                              <td className="px-5 py-3.5">
-                                <div className="font-semibold text-gray-900 group-hover:text-blue-600 transition-colors flex items-center gap-2">
-                                  <span>{pName}</span>
-                                  <span className="font-mono text-[11px] text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded">#{pId}</span>
-                                </div>
-                                {(proj.shortDescription || proj.description) && (
-                                  <div className="text-xs text-gray-500 line-clamp-1 mt-0.5 max-w-[380px]">
-                                    {proj.shortDescription || proj.description}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="px-4 py-3.5">
-                                <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium capitalize ${statusBadgeClass}`}>
-                                  {pStatus}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3.5 text-xs text-gray-600">
-                                {proj.timeline || (proj.start_date ? `${proj.start_date} → ${proj.end_date || ""}` : "Ongoing")}
-                              </td>
-                              <td className="px-4 py-3.5">
-                                <span className="inline-flex items-center gap-1 rounded-md border border-indigo-100 bg-indigo-50/70 px-2 py-0.5 text-xs font-medium text-indigo-700">
-                                  <Ticket className="h-3 w-3 inline" />
-                                  {displayTicketCount} {displayTicketCount === 1 ? "ticket" : "tickets"}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3.5 text-right">
-                                <Button
-                                  size="sm"
-                                  className="h-8 px-3 text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-xs"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    router.push(`/employee/private-projects/${pId}`);
-                                  }}
+                              return (
+                                <tr
+                                  key={pId}
+                                  className="transition-colors hover:bg-blue-50/50 cursor-pointer group"
+                                  onClick={() => router.push(`/employee/private-projects/${pId}`)}
                                 >
-                                  <Eye className="mr-1.5 h-3.5 w-3.5" />
-                                  View Project
-                                  <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
-                                </Button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Project Pagination Footer */}
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 border-t border-gray-100 bg-gray-50/50">
-                    <p className="text-xs text-gray-500">
-                      Showing{" "}
-                      <span className="font-semibold text-gray-700">
-                        {totalProjectsCount === 0 ? 0 : (currentProjectPage - 1) * projectPageSize + 1}
-                      </span>{" "}
-                      to{" "}
-                      <span className="font-semibold text-gray-700">
-                        {Math.min(currentProjectPage * projectPageSize, totalProjectsCount)}
-                      </span>{" "}
-                      of{" "}
-                      <span className="font-semibold text-gray-700">
-                        {totalProjectsCount}
-                      </span>{" "}
-                      projects
-                    </p>
-
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={currentProjectPage <= 1}
-                        onClick={() => setProjectPage((p) => Math.max(1, p - 1))}
-                        className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
-                      >
-                        <ChevronLeft className="w-3.5 h-3.5 mr-1" />
-                        Previous
-                      </Button>
-
-                      <div className="flex items-center px-3 py-1 text-xs font-medium text-gray-700 bg-white border border-gray-200 rounded-md">
-                        <span>
-                          Page {currentProjectPage} of {totalProjectPages}
-                        </span>
+                                  <td className="px-5 py-3.5">
+                                    <div className="font-semibold text-gray-900 group-hover:text-blue-600 transition-colors flex items-center gap-2">
+                                      <span>{pName}</span>
+                                      <span className="font-mono text-[11px] text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded">#{pId}</span>
+                                    </div>
+                                    {(proj.shortDescription || proj.description) && (
+                                      <div className="text-xs text-gray-500 line-clamp-1 mt-0.5 max-w-[380px]">
+                                        {proj.shortDescription || proj.description}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-3.5">
+                                    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium capitalize ${statusBadgeClass}`}>
+                                      {pStatus}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3.5 text-xs text-gray-600">
+                                    {proj.timeline || (proj.start_date ? `${proj.start_date} → ${proj.end_date || ""}` : "Ongoing")}
+                                  </td>
+                                  <td className="px-4 py-3.5">
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-indigo-100 bg-indigo-50/70 px-2 py-0.5 text-xs font-medium text-indigo-700">
+                                      <Ticket className="h-3 w-3 inline" />
+                                      {displayTicketCount} {displayTicketCount === 1 ? "ticket" : "tickets"}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3.5 text-right">
+                                    <Button
+                                      size="sm"
+                                      className="h-8 px-3 text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-xs"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        router.push(`/employee/private-projects/${pId}`);
+                                      }}
+                                    >
+                                      <Eye className="mr-1.5 h-3.5 w-3.5" />
+                                      View Project
+                                      <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                                    </Button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
                       </div>
 
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={currentProjectPage >= totalProjectPages}
-                        onClick={() => setProjectPage((p) => Math.min(totalProjectPages, p + 1))}
-                        className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
-                      >
-                        Next
-                        <ChevronRight className="w-3.5 h-3.5 ml-1" />
-                      </Button>
-                    </div>
-                  </div>
-                </>
-              );
-            })()}
-          </CardContent>
+                      {/* Project Pagination Footer */}
+                      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 border-t border-gray-100 bg-gray-50/50">
+                        <p className="text-xs text-gray-500">
+                          Showing{" "}
+                          <span className="font-semibold text-gray-700">
+                            {totalProjectsCount === 0 ? 0 : (currentProjectPage - 1) * projectPageSize + 1}
+                          </span>{" "}
+                          to{" "}
+                          <span className="font-semibold text-gray-700">
+                            {Math.min(currentProjectPage * projectPageSize, totalProjectsCount)}
+                          </span>{" "}
+                          of{" "}
+                          <span className="font-semibold text-gray-700">
+                            {totalProjectsCount}
+                          </span>{" "}
+                          projects
+                        </p>
+
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={currentProjectPage <= 1}
+                            onClick={() => setProjectPage((p) => Math.max(1, p - 1))}
+                            className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                            Previous
+                          </Button>
+
+                          <div className="flex items-center px-3 py-1 text-xs font-medium text-gray-700 bg-white border border-gray-200 rounded-md">
+                            <span>
+                              Page {currentProjectPage} of {totalProjectPages}
+                            </span>
+                          </div>
+
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={currentProjectPage >= totalProjectPages}
+                            onClick={() => setProjectPage((p) => Math.min(totalProjectPages, p + 1))}
+                            className="h-8 px-3 text-xs border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-50"
+                          >
+                            Next
+                            <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                          </Button>
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
+              </CardContent>
             </Card>
           </TabsContent>
 
@@ -4376,7 +4589,7 @@ const fetchEmployeeProjects = useCallback(async () => {
                       />
                     </div>
 
-                   
+
                   </div>
 
                   {/* Mention Existing Ticket IDs */}
@@ -4417,11 +4630,10 @@ const fetchEmployeeProjects = useCallback(async () => {
                                     setTicketMentions((prev) => `${prev.trim()}, ${mentionVal}`);
                                   }
                                 }}
-                                className={`text-[11px] px-2 py-0.5 rounded-md border font-mono transition-colors ${
-                                  isIncluded
-                                    ? "bg-indigo-50 border-indigo-300 text-indigo-700"
-                                    : "bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100"
-                                }`}
+                                className={`text-[11px] px-2 py-0.5 rounded-md border font-mono transition-colors ${isIncluded
+                                  ? "bg-indigo-50 border-indigo-300 text-indigo-700"
+                                  : "bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100"
+                                  }`}
                               >
                                 + {tNum}
                               </button>
@@ -4663,17 +4875,15 @@ const fetchEmployeeProjects = useCallback(async () => {
                                 setEmployeeSelectedReportDate(null);
                                 setEmployeeDateSearch("");
                               }}
-                              className={`px-4 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all flex items-center gap-2 ${
-                                isCurrent
-                                  ? "bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-600 ring-offset-1"
-                                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                              }`}
+                              className={`px-4 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all flex items-center gap-2 ${isCurrent
+                                ? "bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-600 ring-offset-1"
+                                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                                }`}
                             >
                               <span>{formatReportMonthLabel(mKey)}</span>
                               <span
-                                className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
-                                  isCurrent ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
-                                }`}
+                                className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${isCurrent ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
+                                  }`}
                               >
                                 {count}
                               </span>
@@ -4780,7 +4990,6 @@ const fetchEmployeeProjects = useCallback(async () => {
           </TabsContent>
 
           {/* Summary Tab - hidden for now */}
-
           {false && (<TabsContent value="summary">
             <div className="grid md:grid-cols-2 gap-6">
               <Card>
@@ -4791,7 +5000,8 @@ const fetchEmployeeProjects = useCallback(async () => {
                   <div className="space-y-4">
                     <div className="flex justify-between items-center pb-2 border-b">
                       <span className="text-gray-600">Total Leaves Available</span>
-                      <span className="font-bold text-lg">20</span>
+                      {/* <span className="font-bold text-lg">20</span> */}
+                      <span className="font-bold text-lg">{stats.leaves_remaining + stats.total_leaves_taken}</span>
                     </div>
                     <div className="flex justify-between items-center pb-2 border-b">
                       <span className="text-gray-600">Approved Leaves</span>

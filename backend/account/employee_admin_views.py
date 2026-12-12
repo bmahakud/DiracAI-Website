@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 import mimetypes
 import os
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.conf import settings
@@ -26,6 +27,7 @@ from account.employee_models import (
     EmployeeDocument,
     EmployeeProfile,
     LeaveRequest,
+    LeaveYearAllocation,
     OvertimeRequest,
     EmployeeTicket,
     EmployeeTicketAssignmentHistory,
@@ -50,7 +52,6 @@ from account.employee_serializers import (
     OvertimeRequestSerializer,
     DailyReportSerializer,
 )
-
 
 User = get_user_model()
 
@@ -87,10 +88,15 @@ def _is_admin(user):
         )
     )
 
+
 def _can_manage_projects(user):
     if not user or not getattr(user, "is_authenticated", False):
         return False
-    if getattr(user, "is_superuser", False) or getattr(user, "is_staff", False) or getattr(user, "is_admin", False):
+    if (
+        getattr(user, "is_superuser", False)
+        or getattr(user, "is_staff", False)
+        or getattr(user, "is_admin", False)
+    ):
         return True
     usertype = getattr(user, "usertype", None)
     name = getattr(usertype, "name", None)
@@ -98,9 +104,13 @@ def _can_manage_projects(user):
         return True
     employee_profile = getattr(user, "employee_profile", None)
     designation = getattr(employee_profile, "designation", None)
-    if isinstance(designation, str) and "project manager" in designation.strip().lower():
+    if (
+        isinstance(designation, str)
+        and "project manager" in designation.strip().lower()
+    ):
         return True
     return False
+
 
 def _normalize_document_status(value):
     if value is None:
@@ -123,6 +133,7 @@ def _normalize_document_status(value):
     }
     return mapping.get(text, value)
 
+
 def _resolve_employee(param):
     if param in (None, ""):
         return None
@@ -131,7 +142,9 @@ def _resolve_employee(param):
     except (ValueError, TypeError, EmployeeProfile.DoesNotExist):
         pass
     try:
-        return EmployeeProfile.objects.select_related("user").get(employee_id=str(param))
+        return EmployeeProfile.objects.select_related("user").get(
+            employee_id=str(param)
+        )
     except EmployeeProfile.DoesNotExist:
         return None
 
@@ -200,9 +213,7 @@ def _can_modify_ticket_comment(user, comment):
     # through author_employee.
     if not author_matches:
         author_employee = getattr(comment, "author_employee", None)
-        author_matches = bool(
-            author_employee and author_employee.user_id == user.id
-        )
+        author_matches = bool(author_employee and author_employee.user_id == user.id)
 
     if not author_matches:
         return False
@@ -234,23 +245,34 @@ class EmployeesAPI(DebugForce200Mixin, APIView):
         )
         if not isinstance(file_value, UploadedFile):
             return None
-        title_val = request.data.get("document_title", request.data.get("title", getattr(file_value, "name", "")))
+        title_val = request.data.get(
+            "document_title", request.data.get("title", getattr(file_value, "name", ""))
+        )
         doc_payload = {
             "employee": employee.id,
             "title": title_val,
-            "description": request.data.get("document_description", request.data.get("description", "")),
+            "description": request.data.get(
+                "document_description", request.data.get("description", "")
+            ),
             "document_type": request.data.get("document_type", ""),
             "file": file_value,
         }
-        doc_serializer = EmployeeDocumentSerializer(data=doc_payload, context={"request": request})
+        doc_serializer = EmployeeDocumentSerializer(
+            data=doc_payload, context={"request": request}
+        )
         if not doc_serializer.is_valid():
             return Response(doc_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         try:
             doc_serializer.save()
         except OSError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_507_INSUFFICIENT_STORAGE)
+            return Response(
+                {"detail": str(exc)}, status=status.HTTP_507_INSUFFICIENT_STORAGE
+            )
         except Exception:
-            return Response({"detail": "Document upload failed"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response(
+                {"detail": "Document upload failed"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
         return None
 
     def get(self, request):
@@ -259,7 +281,9 @@ class EmployeesAPI(DebugForce200Mixin, APIView):
         self.disable_force_200 = True
         qs = EmployeeProfile.objects.select_related("user").all()
 
-        search_param = str(request.query_params.get("search", request.query_params.get("q", "")) or "").strip()
+        search_param = str(
+            request.query_params.get("search", request.query_params.get("q", "")) or ""
+        ).strip()
         if search_param:
             qs = qs.filter(
                 Q(user__firstname__icontains=search_param)
@@ -275,22 +299,36 @@ class EmployeesAPI(DebugForce200Mixin, APIView):
         if status_param and status_param != "all":
             qs = qs.filter(status=status_param)
 
-        designation_param = str(request.query_params.get("designation", "") or "").strip()
+        designation_param = str(
+            request.query_params.get("designation", "") or ""
+        ).strip()
         if designation_param and designation_param.lower() != "all":
             qs = qs.filter(designation__iexact=designation_param)
 
-        active_param = request.query_params.get("active", request.query_params.get("is_active"))
+        active_param = request.query_params.get(
+            "active", request.query_params.get("is_active")
+        )
         can_take = request.query_params.get("can_take_tickets")
-        if str(active_param).strip().lower() in {"1", "true", "yes"} or str(can_take).strip().lower() in {"1", "true", "yes"}:
+        if str(active_param).strip().lower() in {"1", "true", "yes"} or str(
+            can_take
+        ).strip().lower() in {"1", "true", "yes"}:
             qs = qs.filter(status="active")
-        include_documents = request.query_params.get("include_documents") in ("1", "true", "yes")
+        include_documents = request.query_params.get("include_documents") in (
+            "1",
+            "true",
+            "yes",
+        )
         full = request.query_params.get("full") in ("1", "true", "yes")
         want_full = include_documents or full
 
         if _is_admin(request.user):
-            serializer_cls = EmployeeAdminSerializer if want_full else EmployeeAdminListSerializer
+            serializer_cls = (
+                EmployeeAdminSerializer if want_full else EmployeeAdminListSerializer
+            )
         else:
-            serializer_cls = PublicEmployeeSerializer if want_full else PublicEmployeeListSerializer
+            serializer_cls = (
+                PublicEmployeeSerializer if want_full else PublicEmployeeListSerializer
+            )
 
         qs = qs.annotate(
             is_active_sort=Case(
@@ -319,7 +357,11 @@ class EmployeesAPI(DebugForce200Mixin, APIView):
             return response
 
         return Response(
-            serializer_cls(qs.order_by("is_active_sort", "-updated_at", "-id"), many=True, context={"request": request}).data,
+            serializer_cls(
+                qs.order_by("is_active_sort", "-updated_at", "-id"),
+                many=True,
+                context={"request": request},
+            ).data,
             status=status.HTTP_200_OK,
         )
 
@@ -336,8 +378,12 @@ class EmployeesAPI(DebugForce200Mixin, APIView):
             or request.data.get("username")
             or ""
         )
-        current_project = request.data.get("private_project", request.data.get("private_project_id", None))
-        current_project = request.data.get("current_project", request.data.get("current_project_id", current_project))
+        current_project = request.data.get(
+            "private_project", request.data.get("private_project_id", None)
+        )
+        current_project = request.data.get(
+            "current_project", request.data.get("current_project_id", current_project)
+        )
 
         email_value = (
             request.data.get("email")
@@ -358,9 +404,17 @@ class EmployeesAPI(DebugForce200Mixin, APIView):
 
         # Support admin UI that only sends `login_id` (email or phone).
         login_id_value = str(login_id_value).strip()
-        if not (isinstance(email_value, str) and email_value.strip()) and login_id_value and "@" in login_id_value:
+        if (
+            not (isinstance(email_value, str) and email_value.strip())
+            and login_id_value
+            and "@" in login_id_value
+        ):
             email_value = login_id_value
-        if not str(phone_value).strip() and login_id_value and "@" not in login_id_value:
+        if (
+            not str(phone_value).strip()
+            and login_id_value
+            and "@" not in login_id_value
+        ):
             phone_value = login_id_value
 
         payload = {
@@ -374,12 +428,19 @@ class EmployeesAPI(DebugForce200Mixin, APIView):
         }
         if request.data.get("linkedin_url") is not None:
             payload["linkedin_url"] = request.data.get("linkedin_url")
-        if request.data.get("employee_id") and str(request.data.get("employee_id")).strip():
+        if (
+            request.data.get("employee_id")
+            and str(request.data.get("employee_id")).strip()
+        ):
             payload["employee_id"] = str(request.data.get("employee_id")).strip()
         if isinstance(email_value, str) and email_value.strip():
             payload["email"] = email_value.strip()
 
-        upload = request.data.get("profile_image") or request.data.get("profile_pic") or request.data.get("profilePic")
+        upload = (
+            request.data.get("profile_image")
+            or request.data.get("profile_pic")
+            or request.data.get("profilePic")
+        )
         if isinstance(upload, UploadedFile):
             payload["profile_image"] = upload
 
@@ -392,19 +453,37 @@ class EmployeesAPI(DebugForce200Mixin, APIView):
         try:
             employee = serializer.save()
         except ValidationError as exc:
-            detail = getattr(exc, "detail", exc.args[0] if exc.args else {"detail": "Invalid employee data"})
+            detail = getattr(
+                exc,
+                "detail",
+                exc.args[0] if exc.args else {"detail": "Invalid employee data"},
+            )
             return Response(detail, status=status.HTTP_400_BAD_REQUEST)
         except IntegrityError as exc:
-            return Response(_employee_integrity_error_detail(exc), status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                _employee_integrity_error_detail(exc),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except Exception as exc:
             return Response(
-                {"detail": f"Employee creation failed: {str(exc)}"} if settings.DEBUG else {"detail": "Employee creation failed"},
-                status=status.HTTP_400_BAD_REQUEST if settings.DEBUG else status.HTTP_500_INTERNAL_SERVER_ERROR,
+                (
+                    {"detail": f"Employee creation failed: {str(exc)}"}
+                    if settings.DEBUG
+                    else {"detail": "Employee creation failed"}
+                ),
+                status=(
+                    status.HTTP_400_BAD_REQUEST
+                    if settings.DEBUG
+                    else status.HTTP_500_INTERNAL_SERVER_ERROR
+                ),
             )
         document_error = self._try_create_document(request, employee)
         if document_error is not None:
             return document_error
-        return Response(EmployeeAdminSerializer(employee, context={"request": request}).data, status=status.HTTP_200_OK)
+        return Response(
+            EmployeeAdminSerializer(employee, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class EmployeeDetailAPI(DebugForce200Mixin, APIView):
@@ -425,23 +504,34 @@ class EmployeeDetailAPI(DebugForce200Mixin, APIView):
         )
         if not isinstance(file_value, UploadedFile):
             return None
-        title_val = request.data.get("document_title", request.data.get("title", getattr(file_value, "name", "")))
+        title_val = request.data.get(
+            "document_title", request.data.get("title", getattr(file_value, "name", ""))
+        )
         doc_payload = {
             "employee": employee.id,
             "title": title_val,
-            "description": request.data.get("document_description", request.data.get("description", "")),
+            "description": request.data.get(
+                "document_description", request.data.get("description", "")
+            ),
             "document_type": request.data.get("document_type", ""),
             "file": file_value,
         }
-        doc_serializer = EmployeeDocumentSerializer(data=doc_payload, context={"request": request})
+        doc_serializer = EmployeeDocumentSerializer(
+            data=doc_payload, context={"request": request}
+        )
         if not doc_serializer.is_valid():
             return Response(doc_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         try:
             doc_serializer.save()
         except OSError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_507_INSUFFICIENT_STORAGE)
+            return Response(
+                {"detail": str(exc)}, status=status.HTTP_507_INSUFFICIENT_STORAGE
+            )
         except Exception:
-            return Response({"detail": "Document upload failed"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response(
+                {"detail": "Document upload failed"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
         return None
 
     def get(self, request, pk):
@@ -453,7 +543,10 @@ class EmployeeDetailAPI(DebugForce200Mixin, APIView):
                 EmployeeAdminSerializer(employee, context={"request": request}).data,
                 status=status.HTTP_200_OK,
             )
-        if hasattr(request.user, "employee_profile") and request.user.employee_profile.id == employee.id:
+        if (
+            hasattr(request.user, "employee_profile")
+            and request.user.employee_profile.id == employee.id
+        ):
             return Response(
                 EmployeeProfileSerializer(employee, context={"request": request}).data,
                 status=status.HTTP_200_OK,
@@ -473,13 +566,30 @@ class EmployeeDetailAPI(DebugForce200Mixin, APIView):
             password = request.data.get("password", None)
 
             payload = {}
-            for field in ("employee_id", "phone", "designation", "qualification", "employment_type", "location", "status", "private_project", "current_project", "linkedin_url"):
+            for field in (
+                "employee_id",
+                "phone",
+                "designation",
+                "qualification",
+                "employment_type",
+                "location",
+                "status",
+                "private_project",
+                "current_project",
+                "linkedin_url",
+            ):
                 if field in request.data:
                     payload[field] = request.data.get(field)
 
-            if "private_project_id" in request.data and "private_project" not in payload:
+            if (
+                "private_project_id" in request.data
+                and "private_project" not in payload
+            ):
                 payload["private_project"] = request.data.get("private_project_id")
-            if "current_project_id" in request.data and "private_project" not in payload:
+            if (
+                "current_project_id" in request.data
+                and "private_project" not in payload
+            ):
                 payload["private_project"] = request.data.get("current_project_id")
 
             email_value = (
@@ -495,7 +605,11 @@ class EmployeeDetailAPI(DebugForce200Mixin, APIView):
             if email_value is not None:
                 payload["email"] = email_value
 
-            upload = request.data.get("profile_image") or request.data.get("profile_pic") or request.data.get("profilePic")
+            upload = (
+                request.data.get("profile_image")
+                or request.data.get("profile_pic")
+                or request.data.get("profilePic")
+            )
             if isinstance(upload, UploadedFile):
                 payload["profile_image"] = upload
 
@@ -509,9 +623,15 @@ class EmployeeDetailAPI(DebugForce200Mixin, APIView):
                 serializer.is_valid(raise_exception=True)
                 employee = serializer.save()
             except ValidationError as exc:
-                return Response(getattr(exc, "detail", {"detail": "Invalid data"}), status=status.HTTP_400_BAD_REQUEST)
+                return Response(
+                    getattr(exc, "detail", {"detail": "Invalid data"}),
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             except IntegrityError as exc:
-                return Response(_employee_integrity_error_detail(exc), status=status.HTTP_400_BAD_REQUEST)
+                return Response(
+                    _employee_integrity_error_detail(exc),
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             except Exception as exc:
                 return Response(
                     {"detail": f"Employee update failed: {str(exc)}"},
@@ -520,42 +640,84 @@ class EmployeeDetailAPI(DebugForce200Mixin, APIView):
             document_error = self._try_create_document(request, employee)
             if document_error is not None:
                 return document_error
-            return Response(EmployeeAdminSerializer(employee, context={"request": request}).data, status=status.HTTP_200_OK)
+            return Response(
+                EmployeeAdminSerializer(employee, context={"request": request}).data,
+                status=status.HTTP_200_OK,
+            )
 
-        if not hasattr(request.user, "employee_profile") or request.user.employee_profile.id != employee.id:
+        if (
+            not hasattr(request.user, "employee_profile")
+            or request.user.employee_profile.id != employee.id
+        ):
             if _can_manage_projects(request.user):
-                if "private_project" in request.data or "private_project_id" in request.data or "current_project" in request.data or "current_project_id" in request.data:
-                    project_value = request.data.get("private_project", request.data.get("private_project_id"))
-                    project_value = request.data.get("current_project", request.data.get("current_project_id", project_value))
+                if (
+                    "private_project" in request.data
+                    or "private_project_id" in request.data
+                    or "current_project" in request.data
+                    or "current_project_id" in request.data
+                ):
+                    project_value = request.data.get(
+                        "private_project", request.data.get("private_project_id")
+                    )
+                    project_value = request.data.get(
+                        "current_project",
+                        request.data.get("current_project_id", project_value),
+                    )
                     if project_value in (None, "", "null"):
                         employee.private_project = None
                         employee.save(update_fields=["private_project", "updated_at"])
                         return Response(
-                            EmployeeAdminSerializer(employee, context={"request": request}).data
-                            if _is_admin(request.user)
-                            else EmployeeProfileSerializer(employee, context={"request": request}).data,
+                            (
+                                EmployeeAdminSerializer(
+                                    employee, context={"request": request}
+                                ).data
+                                if _is_admin(request.user)
+                                else EmployeeProfileSerializer(
+                                    employee, context={"request": request}
+                                ).data
+                            ),
                             status=status.HTTP_200_OK,
                         )
                     try:
                         project_id = int(project_value)
                     except Exception:
-                        return Response({"detail": "Invalid project id"}, status=status.HTTP_400_BAD_REQUEST)
+                        return Response(
+                            {"detail": "Invalid project id"},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
                     try:
                         project = Project.objects.get(pk=project_id)
                     except Project.DoesNotExist:
-                        return Response({"detail": "Project not found"}, status=status.HTTP_404_NOT_FOUND)
+                        return Response(
+                            {"detail": "Project not found"},
+                            status=status.HTTP_404_NOT_FOUND,
+                        )
                     employee.private_project = project
                     employee.save(update_fields=["private_project", "updated_at"])
                     return Response(
-                        EmployeeAdminSerializer(employee, context={"request": request}).data
-                        if _is_admin(request.user)
-                        else EmployeeProfileSerializer(employee, context={"request": request}).data,
+                        (
+                            EmployeeAdminSerializer(
+                                employee, context={"request": request}
+                            ).data
+                            if _is_admin(request.user)
+                            else EmployeeProfileSerializer(
+                                employee, context={"request": request}
+                            ).data
+                        ),
                         status=status.HTTP_200_OK,
                     )
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
         payload = {}
-        for field in ("phone", "designation", "qualification", "employment_type", "location", "private_project", "current_project"):
+        for field in (
+            "phone",
+            "designation",
+            "qualification",
+            "employment_type",
+            "location",
+            "private_project",
+            "current_project",
+        ):
             if field in request.data:
                 payload[field] = request.data.get(field)
         if "private_project_id" in request.data and "private_project" not in payload:
@@ -563,7 +725,11 @@ class EmployeeDetailAPI(DebugForce200Mixin, APIView):
         if "current_project_id" in request.data and "private_project" not in payload:
             payload["private_project"] = request.data.get("current_project_id")
 
-        upload = request.data.get("profile_image") or request.data.get("profile_pic") or request.data.get("profilePic")
+        upload = (
+            request.data.get("profile_image")
+            or request.data.get("profile_pic")
+            or request.data.get("profilePic")
+        )
         if isinstance(upload, UploadedFile):
             payload["profile_image"] = upload
 
@@ -571,14 +737,21 @@ class EmployeeDetailAPI(DebugForce200Mixin, APIView):
             employee,
             data=payload,
             partial=True,
-            context={"request": request, "name": request.data.get("name", None), "password": request.data.get("password", None)},
+            context={
+                "request": request,
+                "name": request.data.get("name", None),
+                "password": request.data.get("password", None),
+            },
         )
         serializer.is_valid(raise_exception=True)
         employee = serializer.save()
         document_error = self._try_create_document(request, employee)
         if document_error is not None:
             return document_error
-        return Response(EmployeeProfileSerializer(employee, context={"request": request}).data, status=status.HTTP_200_OK)
+        return Response(
+            EmployeeProfileSerializer(employee, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
 
     def post(self, request, pk):
         return self.patch(request, pk)
@@ -611,11 +784,15 @@ class EmployeeDocumentFileAPI(DebugForce200Mixin, APIView):
         try:
             fh = document.file.open("rb")
         except Exception:
-            return Response({"detail": "File not available"}, status=status.HTTP_404_NOT_FOUND)
+            return Response(
+                {"detail": "File not available"}, status=status.HTTP_404_NOT_FOUND
+            )
         response = FileResponse(fh)
         content_type, _ = mimetypes.guess_type(document.file.name or "")
         response["Content-Type"] = content_type or "application/octet-stream"
-        response["Content-Disposition"] = f'inline; filename="{os.path.basename(document.file.name)}"'
+        response["Content-Disposition"] = (
+            f'inline; filename="{os.path.basename(document.file.name)}"'
+        )
         return response
 
 
@@ -632,10 +809,16 @@ class LeaveRequestsAPI(DebugForce200Mixin, APIView):
                 qs = qs.filter(employee=employee)
         else:
             if not hasattr(request.user, "employee_profile"):
-                return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+                return Response(
+                    {"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN
+                )
             if employee and employee.id != request.user.employee_profile.id:
-                return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
-            qs = LeaveRequest.objects.select_related("employee", "employee__user").filter(employee=request.user.employee_profile)
+                return Response(
+                    {"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN
+                )
+            qs = LeaveRequest.objects.select_related(
+                "employee", "employee__user"
+            ).filter(employee=request.user.employee_profile)
 
         return Response(
             LeaveRequestSerializer(qs, many=True).data,
@@ -650,7 +833,9 @@ class LeaveRequestsAPI(DebugForce200Mixin, APIView):
         serializer = LeaveRequestSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         obj = serializer.save()
-        return Response(LeaveRequestSerializer(obj).data, status=status.HTTP_201_CREATED)
+        return Response(
+            LeaveRequestSerializer(obj).data, status=status.HTTP_201_CREATED
+        )
 
 
 class LeaveRequestDetailAPI(DebugForce200Mixin, APIView):
@@ -658,7 +843,9 @@ class LeaveRequestDetailAPI(DebugForce200Mixin, APIView):
 
     def get_object(self, pk):
         try:
-            return LeaveRequest.objects.select_related("employee", "employee__user").get(pk=pk)
+            return LeaveRequest.objects.select_related(
+                "employee", "employee__user"
+            ).get(pk=pk)
         except LeaveRequest.DoesNotExist:
             return None
 
@@ -668,19 +855,141 @@ class LeaveRequestDetailAPI(DebugForce200Mixin, APIView):
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
 
         if _is_admin(request.user):
-            data = {}
-            if "status" in request.data:
-                data["status"] = request.data.get("status")
-            serializer = LeaveRequestSerializer(obj, data=data, partial=True)
-            serializer.is_valid(raise_exception=True)
-            obj = serializer.save()
-            return Response(LeaveRequestSerializer(obj).data, status=status.HTTP_200_OK)
+            requested_status = str(request.data.get("status", "")).lower()
 
-        if not hasattr(request.user, "employee_profile") or obj.employee_id != request.user.employee_profile.id:
+            if requested_status not in ["approved", "rejected"]:
+                return Response(
+                    {"detail": "Status must be approved or rejected."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            with transaction.atomic():
+                obj = LeaveRequest.objects.select_for_update().get(pk=pk)
+
+                if obj.status != "pending":
+                    return Response(
+                        {
+                            "detail": "Only pending leave requests can be approved or rejected."
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                EmployeeProfile.objects.select_for_update().get(pk=obj.employee_id)
+
+                if requested_status == "rejected":
+                    obj.status = "rejected"
+                    obj.save(update_fields=["status", "updated_at"])
+
+                else:
+                    annual_entitlement = Decimal("16")
+                    total_paid_days = Decimal("0")
+                    total_unpaid_days = Decimal("0")
+
+                    current_date = obj.start_date
+
+                    while current_date <= obj.end_date:
+                        year = current_date.year
+                        year_start = date(year, 1, 1)
+                        year_end = date(year, 12, 31)
+                        segment_end = min(obj.end_date, year_end)
+
+                        if obj.start_date == obj.end_date and obj.session in [
+                            "first_half",
+                            "second_half",
+                        ]:
+                            requested_days = Decimal("0.5")
+                        else:
+                            requested_days = Decimal(
+                                (segment_end - current_date).days + 1
+                            )
+
+                        used_paid_days = Decimal("0")
+
+                        previous_requests = LeaveRequest.objects.filter(
+                            employee_id=obj.employee_id,
+                            status="approved",
+                            start_date__lte=year_end,
+                            end_date__gte=year_start,
+                        )
+
+                        for previous in previous_requests:
+                            allocation = LeaveYearAllocation.objects.filter(
+                                leave_request=previous,
+                                year=year,
+                            ).first()
+
+                            if allocation:
+                                used_paid_days += allocation.paid_days
+
+                            elif previous.leave_type == "paid":
+                                overlap_start = max(previous.start_date, year_start)
+                                overlap_end = min(previous.end_date, year_end)
+
+                                if (
+                                    overlap_start == overlap_end
+                                    and previous.session
+                                    in ["first_half", "second_half"]
+                                ):
+                                    legacy_days = Decimal("0.5")
+                                else:
+                                    legacy_days = Decimal(
+                                        (overlap_end - overlap_start).days + 1
+                                    )
+
+                                used_paid_days += legacy_days
+
+                        if obj.leave_type == "unpaid":
+                            paid_days = Decimal("0")
+                            unpaid_days = requested_days
+                        else:
+                            remaining_paid = max(
+                                annual_entitlement - used_paid_days,
+                                Decimal("0"),
+                            )
+                            paid_days = min(requested_days, remaining_paid)
+                            unpaid_days = requested_days - paid_days
+
+                        LeaveYearAllocation.objects.create(
+                            leave_request=obj,
+                            year=year,
+                            paid_days=paid_days,
+                            unpaid_days=unpaid_days,
+                        )
+
+                        total_paid_days += paid_days
+                        total_unpaid_days += unpaid_days
+
+                        current_date = segment_end + timedelta(days=1)
+
+                    obj.paid_days = total_paid_days
+                    obj.unpaid_days = total_unpaid_days
+                    obj.status = "approved"
+
+                    obj.save(
+                        update_fields=[
+                            "paid_days",
+                            "unpaid_days",
+                            "status",
+                            "updated_at",
+                        ]
+                    )
+
+            return Response(
+                LeaveRequestSerializer(obj).data,
+                status=status.HTTP_200_OK,
+            )
+
+        if (
+            not hasattr(request.user, "employee_profile")
+            or obj.employee_id != request.user.employee_profile.id
+        ):
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
         data = {}
-        if "status" in request.data and str(request.data.get("status")).lower() == "cancelled":
+        if (
+            "status" in request.data
+            and str(request.data.get("status")).lower() == "cancelled"
+        ):
             if obj.status == "pending":
                 data["status"] = "cancelled"
         for field in ("start_date", "end_date", "reason"):
@@ -699,7 +1008,10 @@ class LeaveRequestDetailAPI(DebugForce200Mixin, APIView):
         obj = self.get_object(pk)
         if not obj:
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
-        if _is_admin(request.user) or (hasattr(request.user, "employee_profile") and obj.employee_id == request.user.employee_profile.id):
+        if _is_admin(request.user) or (
+            hasattr(request.user, "employee_profile")
+            and obj.employee_id == request.user.employee_profile.id
+        ):
             return Response(LeaveRequestSerializer(obj).data, status=status.HTTP_200_OK)
         return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
@@ -712,15 +1024,23 @@ class OvertimeRequestsAPI(DebugForce200Mixin, APIView):
         employee = _resolve_employee(employee_param)
 
         if _is_admin(request.user):
-            qs = OvertimeRequest.objects.select_related("employee", "employee__user").all()
+            qs = OvertimeRequest.objects.select_related(
+                "employee", "employee__user"
+            ).all()
             if employee:
                 qs = qs.filter(employee=employee)
         else:
             if not hasattr(request.user, "employee_profile"):
-                return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+                return Response(
+                    {"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN
+                )
             if employee and employee.id != request.user.employee_profile.id:
-                return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
-            qs = OvertimeRequest.objects.select_related("employee", "employee__user").filter(employee=request.user.employee_profile)
+                return Response(
+                    {"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN
+                )
+            qs = OvertimeRequest.objects.select_related(
+                "employee", "employee__user"
+            ).filter(employee=request.user.employee_profile)
 
         return Response(
             OvertimeRequestSerializer(qs, many=True).data,
@@ -735,7 +1055,9 @@ class OvertimeRequestsAPI(DebugForce200Mixin, APIView):
         serializer = OvertimeRequestSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         obj = serializer.save()
-        return Response(OvertimeRequestSerializer(obj).data, status=status.HTTP_201_CREATED)
+        return Response(
+            OvertimeRequestSerializer(obj).data, status=status.HTTP_201_CREATED
+        )
 
 
 class OvertimeRequestDetailAPI(DebugForce200Mixin, APIView):
@@ -743,7 +1065,9 @@ class OvertimeRequestDetailAPI(DebugForce200Mixin, APIView):
 
     def get_object(self, pk):
         try:
-            return OvertimeRequest.objects.select_related("employee", "employee__user").get(pk=pk)
+            return OvertimeRequest.objects.select_related(
+                "employee", "employee__user"
+            ).get(pk=pk)
         except OvertimeRequest.DoesNotExist:
             return None
 
@@ -759,13 +1083,21 @@ class OvertimeRequestDetailAPI(DebugForce200Mixin, APIView):
             serializer = OvertimeRequestSerializer(obj, data=data, partial=True)
             serializer.is_valid(raise_exception=True)
             obj = serializer.save()
-            return Response(OvertimeRequestSerializer(obj).data, status=status.HTTP_200_OK)
+            return Response(
+                OvertimeRequestSerializer(obj).data, status=status.HTTP_200_OK
+            )
 
-        if not hasattr(request.user, "employee_profile") or obj.employee_id != request.user.employee_profile.id:
+        if (
+            not hasattr(request.user, "employee_profile")
+            or obj.employee_id != request.user.employee_profile.id
+        ):
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
         data = {}
-        if "status" in request.data and str(request.data.get("status")).lower() == "cancelled":
+        if (
+            "status" in request.data
+            and str(request.data.get("status")).lower() == "cancelled"
+        ):
             if obj.status == "pending":
                 data["status"] = "cancelled"
         for field in ("reason", "date", "hours"):
@@ -784,8 +1116,13 @@ class OvertimeRequestDetailAPI(DebugForce200Mixin, APIView):
         obj = self.get_object(pk)
         if not obj:
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
-        if _is_admin(request.user) or (hasattr(request.user, "employee_profile") and obj.employee_id == request.user.employee_profile.id):
-            return Response(OvertimeRequestSerializer(obj).data, status=status.HTTP_200_OK)
+        if _is_admin(request.user) or (
+            hasattr(request.user, "employee_profile")
+            and obj.employee_id == request.user.employee_profile.id
+        ):
+            return Response(
+                OvertimeRequestSerializer(obj).data, status=status.HTTP_200_OK
+            )
         return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
 
@@ -795,7 +1132,7 @@ class EmployeeDocumentsAPI(DebugForce200Mixin, APIView):
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_permissions(self):
-        if self.request.method == 'GET' and settings.DEBUG:
+        if self.request.method == "GET" and settings.DEBUG:
             return [AllowAny()]
         return [IsAuthenticated()]
 
@@ -804,26 +1141,40 @@ class EmployeeDocumentsAPI(DebugForce200Mixin, APIView):
         employee = _resolve_employee(employee_param)
 
         if _is_admin(request.user):
-            qs = EmployeeDocument.objects.select_related("employee", "employee__user").all()
+            qs = EmployeeDocument.objects.select_related(
+                "employee", "employee__user"
+            ).all()
             if employee:
                 qs = qs.filter(employee=employee)
         else:
             if not getattr(request.user, "is_authenticated", False):
-                qs = EmployeeDocument.objects.select_related("employee", "employee__user").all()
+                qs = EmployeeDocument.objects.select_related(
+                    "employee", "employee__user"
+                ).all()
                 if employee:
                     qs = qs.filter(employee=employee)
                 return Response(
-                    EmployeeDocumentSerializer(qs, many=True, context={"request": request}).data,
+                    EmployeeDocumentSerializer(
+                        qs, many=True, context={"request": request}
+                    ).data,
                     status=status.HTTP_200_OK,
                 )
             elif not hasattr(request.user, "employee_profile"):
-                return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+                return Response(
+                    {"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN
+                )
             if employee and employee.id != request.user.employee_profile.id:
-                return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
-            qs = EmployeeDocument.objects.select_related("employee", "employee__user").filter(employee=request.user.employee_profile)
+                return Response(
+                    {"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN
+                )
+            qs = EmployeeDocument.objects.select_related(
+                "employee", "employee__user"
+            ).filter(employee=request.user.employee_profile)
 
         return Response(
-            EmployeeDocumentSerializer(qs, many=True, context={"request": request}).data,
+            EmployeeDocumentSerializer(
+                qs, many=True, context={"request": request}
+            ).data,
             status=status.HTTP_200_OK,
         )
 
@@ -832,7 +1183,9 @@ class EmployeeDocumentsAPI(DebugForce200Mixin, APIView):
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
         payload = request.data.copy()
         payload["employee"] = request.user.employee_profile.id
-        serializer = EmployeeDocumentSerializer(data=payload, context={"request": request})
+        serializer = EmployeeDocumentSerializer(
+            data=payload, context={"request": request}
+        )
         serializer.is_valid(raise_exception=True)
         obj = serializer.save()
         return Response(
@@ -847,13 +1200,15 @@ class EmployeeDocumentDetailAPI(DebugForce200Mixin, APIView):
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_permissions(self):
-        if self.request.method == 'GET' and settings.DEBUG:
+        if self.request.method == "GET" and settings.DEBUG:
             return [AllowAny()]
         return [IsAuthenticated()]
 
     def get_object(self, pk):
         try:
-            return EmployeeDocument.objects.select_related("employee", "employee__user").get(pk=pk)
+            return EmployeeDocument.objects.select_related(
+                "employee", "employee__user"
+            ).get(pk=pk)
         except EmployeeDocument.DoesNotExist:
             return None
 
@@ -862,9 +1217,18 @@ class EmployeeDocumentDetailAPI(DebugForce200Mixin, APIView):
         if not obj:
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
         if not getattr(request.user, "is_authenticated", False) and settings.DEBUG:
-            return Response(EmployeeDocumentSerializer(obj, context={"request": request}).data, status=status.HTTP_200_OK)
-        if _is_admin(request.user) or (hasattr(request.user, "employee_profile") and obj.employee_id == request.user.employee_profile.id):
-            return Response(EmployeeDocumentSerializer(obj, context={"request": request}).data, status=status.HTTP_200_OK)
+            return Response(
+                EmployeeDocumentSerializer(obj, context={"request": request}).data,
+                status=status.HTTP_200_OK,
+            )
+        if _is_admin(request.user) or (
+            hasattr(request.user, "employee_profile")
+            and obj.employee_id == request.user.employee_profile.id
+        ):
+            return Response(
+                EmployeeDocumentSerializer(obj, context={"request": request}).data,
+                status=status.HTTP_200_OK,
+            )
         return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
     def patch(self, request, pk):
@@ -875,12 +1239,20 @@ class EmployeeDocumentDetailAPI(DebugForce200Mixin, APIView):
             data = {}
             if "status" in request.data:
                 data["status"] = _normalize_document_status(request.data.get("status"))
-            serializer = EmployeeDocumentSerializer(obj, data=data, partial=True, context={"request": request})
+            serializer = EmployeeDocumentSerializer(
+                obj, data=data, partial=True, context={"request": request}
+            )
             serializer.is_valid(raise_exception=True)
             obj = serializer.save()
-            return Response(EmployeeDocumentSerializer(obj, context={"request": request}).data, status=status.HTTP_200_OK)
+            return Response(
+                EmployeeDocumentSerializer(obj, context={"request": request}).data,
+                status=status.HTTP_200_OK,
+            )
 
-        if not hasattr(request.user, "employee_profile") or obj.employee_id != request.user.employee_profile.id:
+        if (
+            not hasattr(request.user, "employee_profile")
+            or obj.employee_id != request.user.employee_profile.id
+        ):
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
         data = {}
@@ -893,10 +1265,15 @@ class EmployeeDocumentDetailAPI(DebugForce200Mixin, APIView):
                     continue
                 data[field] = value
 
-        serializer = EmployeeDocumentSerializer(obj, data=data, partial=True, context={"request": request})
+        serializer = EmployeeDocumentSerializer(
+            obj, data=data, partial=True, context={"request": request}
+        )
         serializer.is_valid(raise_exception=True)
         obj = serializer.save()
-        return Response(EmployeeDocumentSerializer(obj, context={"request": request}).data, status=status.HTTP_200_OK)
+        return Response(
+            EmployeeDocumentSerializer(obj, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
 
     def put(self, request, pk):
         return self.patch(request, pk)
@@ -905,7 +1282,10 @@ class EmployeeDocumentDetailAPI(DebugForce200Mixin, APIView):
         obj = self.get_object(pk)
         if not obj:
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
-        if not _is_admin(request.user) and not (hasattr(request.user, "employee_profile") and obj.employee_id == request.user.employee_profile.id):
+        if not _is_admin(request.user) and not (
+            hasattr(request.user, "employee_profile")
+            and obj.employee_id == request.user.employee_profile.id
+        ):
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
         obj.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -918,47 +1298,66 @@ class EmployeeTicketsAPI(DebugForce200Mixin, APIView):
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_permissions(self):
-        if self.request.method == 'GET' and settings.DEBUG:
+        if self.request.method == "GET" and settings.DEBUG:
             return [AllowAny()]
         return [IsAuthenticated()]
 
     def get(self, request):
         employee_param = request.query_params.get("employee")
         assigned_to_param = request.query_params.get("assigned_to")
-        unassigned = str(request.query_params.get("unassigned", "")).strip().lower() in {"1", "true", "yes"}
+        unassigned = str(
+            request.query_params.get("unassigned", "")
+        ).strip().lower() in {"1", "true", "yes"}
         status_param = request.query_params.get("status")
         priority_param = request.query_params.get("priority")
         search = str(request.query_params.get("search", "")).strip()
-        ordering = str(request.query_params.get("ordering", "-created_at")).strip() or "-created_at"
-        ordering = str(request.query_params.get("ordering", "-updated_at")).strip() or "-updated_at"
+        ordering = (
+            str(request.query_params.get("ordering", "-created_at")).strip()
+            or "-created_at"
+        )
+        ordering = (
+            str(request.query_params.get("ordering", "-updated_at")).strip()
+            or "-updated_at"
+        )
 
         employee = _resolve_employee(employee_param)
 
-        qs = EmployeeTicket.objects.select_related(
-            "employee",
-            "employee__user",
-            "created_by",
-            "assigned_to",
-            "assigned_to__user",
-            "assigned_by",
-        ).prefetch_related(
-            "assignees",
-            "assignees__user",
-            "private_plan_assignments__plan__project",
-            "plan_assignments__plan__project",
-        ).all()
+        qs = (
+            EmployeeTicket.objects.select_related(
+                "employee",
+                "employee__user",
+                "created_by",
+                "assigned_to",
+                "assigned_to__user",
+                "assigned_by",
+            )
+            .prefetch_related(
+                "assignees",
+                "assignees__user",
+                "private_plan_assignments__plan__project",
+                "plan_assignments__plan__project",
+            )
+            .all()
+        )
 
         is_admin = _is_admin(request.user)
 
-        if not is_admin and not (getattr(request.user, "is_authenticated", False) or settings.DEBUG):
-            return Response({"detail": "Authentication credentials were not provided."}, status=status.HTTP_401_UNAUTHORIZED)
+        if not is_admin and not (
+            getattr(request.user, "is_authenticated", False) or settings.DEBUG
+        ):
+            return Response(
+                {"detail": "Authentication credentials were not provided."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
 
         if is_admin:
             if employee:
                 qs = qs.filter(employee=employee)
         else:
             if not hasattr(request.user, "employee_profile"):
-                return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+                return Response(
+                    {"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN
+                )
             me = request.user.employee_profile
             if assigned_to_param and str(assigned_to_param).strip().lower() == "me":
                 qs = qs.filter(
@@ -969,7 +1368,9 @@ class EmployeeTicketsAPI(DebugForce200Mixin, APIView):
                 ).distinct()
             else:
                 if employee and employee.id != me.id:
-                    return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+                    return Response(
+                        {"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN
+                    )
                 # Employee views should include owned + reassigned tickets + tickets created by this user.
                 qs = qs.filter(
                     Q(employee=me)
@@ -996,7 +1397,9 @@ class EmployeeTicketsAPI(DebugForce200Mixin, APIView):
             except Exception:
                 pass
 
-        project_param = request.query_params.get("project_id") or request.query_params.get("project")
+        project_param = request.query_params.get(
+            "project_id"
+        ) or request.query_params.get("project")
         if project_param:
             try:
                 pid = int(str(project_param).strip())
@@ -1004,8 +1407,17 @@ class EmployeeTicketsAPI(DebugForce200Mixin, APIView):
                     PrivateProjectTicketAssignment,
                     CurrentProjectTicketAssignment,
                 )
-                pt_ids = set(PrivateProjectTicketAssignment.objects.filter(plan__project_id=pid).values_list("ticket_id", flat=True))
-                ct_ids = set(CurrentProjectTicketAssignment.objects.filter(plan__project_id=pid).values_list("ticket_id", flat=True))
+
+                pt_ids = set(
+                    PrivateProjectTicketAssignment.objects.filter(
+                        plan__project_id=pid
+                    ).values_list("ticket_id", flat=True)
+                )
+                ct_ids = set(
+                    CurrentProjectTicketAssignment.objects.filter(
+                        plan__project_id=pid
+                    ).values_list("ticket_id", flat=True)
+                )
                 qs = qs.filter(pk__in=(pt_ids | ct_ids))
             except (ValueError, TypeError):
                 qs = qs.none()
@@ -1035,7 +1447,9 @@ class EmployeeTicketsAPI(DebugForce200Mixin, APIView):
                 qs = qs.filter(priority__in=raw)
 
         if search:
-            qs = qs.filter(Q(ticket_number__icontains=search) | Q(title__icontains=search))
+            qs = qs.filter(
+                Q(ticket_number__icontains=search) | Q(title__icontains=search)
+            )
 
         allowed_ordering = {
             "created_at",
@@ -1065,19 +1479,26 @@ class EmployeeTicketsAPI(DebugForce200Mixin, APIView):
 
         paginator = DefaultPageNumberPagination()
         page = paginator.paginate_queryset(qs, request, view=self)
-        data = EmployeeTicketListSerializer(page, many=True, context={"request": request}).data
+        data = EmployeeTicketListSerializer(
+            page, many=True, context={"request": request}
+        ).data
         return paginator.get_paginated_response(data)
 
     def post(self, request):
         if not getattr(request.user, "is_authenticated", False):
-            return Response({"detail": "Authentication credentials were not provided."}, status=status.HTTP_401_UNAUTHORIZED)
+            return Response(
+                {"detail": "Authentication credentials were not provided."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
 
         is_admin = _is_admin(request.user)
         is_employee = hasattr(request.user, "employee_profile")
         if not (is_admin or is_employee):
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
-        payload = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+        payload = (
+            request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+        )
 
         raw_project_id = payload.get("project_id")
         if raw_project_id is None:
@@ -1117,11 +1538,21 @@ class EmployeeTicketsAPI(DebugForce200Mixin, APIView):
                 is_assigned = (
                     getattr(me, "private_project_id", None) == pid
                     or Project.objects.filter(pk=pid, employees=me).exists()
-                    or PrivateProjectAssignment.objects.filter(plan__project_id=pid, employee=me).exists()
-                    or PrivateProjectTicketAssignment.objects.filter(plan__project_id=pid, employee=me).exists()
-                    or CurrentProjectAssignment.objects.filter(plan__project_id=pid, employee=me).exists()
-                    or CurrentProjectTicketAssignment.objects.filter(plan__project_id=pid, employee=me).exists()
-                    or Project.objects.filter(pk=pid, project_manager=request.user).exists()
+                    or PrivateProjectAssignment.objects.filter(
+                        plan__project_id=pid, employee=me
+                    ).exists()
+                    or PrivateProjectTicketAssignment.objects.filter(
+                        plan__project_id=pid, employee=me
+                    ).exists()
+                    or CurrentProjectAssignment.objects.filter(
+                        plan__project_id=pid, employee=me
+                    ).exists()
+                    or CurrentProjectTicketAssignment.objects.filter(
+                        plan__project_id=pid, employee=me
+                    ).exists()
+                    or Project.objects.filter(
+                        pk=pid, project_manager=request.user
+                    ).exists()
                 )
                 if not is_assigned:
                     return Response(
@@ -1156,12 +1587,17 @@ class EmployeeTicketsAPI(DebugForce200Mixin, APIView):
         payload.pop("projectId", None)
         payload.pop("project", None)
 
-        serializer = EmployeeTicketDetailSerializer(data=payload, context={"request": request})
+        serializer = EmployeeTicketDetailSerializer(
+            data=payload, context={"request": request}
+        )
         serializer.is_valid(raise_exception=True)
 
         with transaction.atomic():
             obj = serializer.save(created_by=request.user)
-        return Response(EmployeeTicketDetailSerializer(obj, context={"request": request}).data, status=status.HTTP_201_CREATED)
+        return Response(
+            EmployeeTicketDetailSerializer(obj, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class EmployeeTicketDetailAPI(DebugForce200Mixin, APIView):
@@ -1178,8 +1614,7 @@ class EmployeeTicketDetailAPI(DebugForce200Mixin, APIView):
     def get_object(self, pk):
         try:
             return (
-                EmployeeTicket.objects
-                .select_related(
+                EmployeeTicket.objects.select_related(
                     "employee",
                     "employee__user",
                     "created_by",
@@ -1235,12 +1670,22 @@ class EmployeeTicketDetailAPI(DebugForce200Mixin, APIView):
 
         if not _is_admin(request.user):
             if not _can_access_ticket(request.user, obj):
-                return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+                return Response(
+                    {"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN
+                )
 
             comment_keys = [
-                "text", "comment", "message", "employee_comment",
-                "commenttext", "commentText", "comment_text",
-                "work", "work_update", "workUpdate", "update",
+                "text",
+                "comment",
+                "message",
+                "employee_comment",
+                "commenttext",
+                "commentText",
+                "comment_text",
+                "work",
+                "work_update",
+                "workUpdate",
+                "update",
             ]
 
             text = None
@@ -1265,9 +1710,14 @@ class EmployeeTicketDetailAPI(DebugForce200Mixin, APIView):
                     text=text.strip(),
                 )
 
-            if (status_value in (None, "", "null")) and not (isinstance(text, str) and text.strip()):
+            if (status_value in (None, "", "null")) and not (
+                isinstance(text, str) and text.strip()
+            ):
                 return Response(
-                    {"detail": "No writable fields for employee", "allowed": ["status"] + comment_keys},
+                    {
+                        "detail": "No writable fields for employee",
+                        "allowed": ["status"] + comment_keys,
+                    },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -1277,7 +1727,9 @@ class EmployeeTicketDetailAPI(DebugForce200Mixin, APIView):
                 status=status.HTTP_200_OK,
             )
 
-        payload = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+        payload = (
+            request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+        )
 
         # Preserve the COMPLETE assignee array. Do not collapse it to the first employee.
         has_assignee_field = False
@@ -1311,6 +1763,7 @@ class EmployeeTicketDetailAPI(DebugForce200Mixin, APIView):
                     if raw:
                         try:
                             import json
+
                             raw = json.loads(raw)
                         except Exception:
                             raw = [x.strip() for x in raw.split(",") if x.strip()]
@@ -1323,7 +1776,11 @@ class EmployeeTicketDetailAPI(DebugForce200Mixin, APIView):
                 normalized_ids = []
                 for item in raw:
                     if isinstance(item, dict):
-                        item = item.get("id") or item.get("employee_id") or item.get("employeeId")
+                        item = (
+                            item.get("id")
+                            or item.get("employee_id")
+                            or item.get("employeeId")
+                        )
                     try:
                         value = int(item)
                         if value > 0:
@@ -1380,7 +1837,7 @@ class EmployeeTicketsStatsAPI(DebugForce200Mixin, APIView):
     renderer_classes = [JSONRenderer, BrowsableAPIRenderer]
 
     def get_permissions(self):
-        if self.request.method == 'GET' and settings.DEBUG:
+        if self.request.method == "GET" and settings.DEBUG:
             return [AllowAny()]
         return [IsAuthenticated()]
 
@@ -1391,10 +1848,18 @@ class EmployeeTicketsStatsAPI(DebugForce200Mixin, APIView):
         if not is_admin:
             if not hasattr(request.user, "employee_profile"):
                 if settings.DEBUG:
-                    return Response({"detail": "Authentication credentials were not provided."}, status=status.HTTP_200_OK)
-                return Response({"detail": "Authentication credentials were not provided."}, status=status.HTTP_401_UNAUTHORIZED)
+                    return Response(
+                        {"detail": "Authentication credentials were not provided."},
+                        status=status.HTTP_200_OK,
+                    )
+                return Response(
+                    {"detail": "Authentication credentials were not provided."},
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
             me = request.user.employee_profile
-            qs = qs.filter(Q(employee=me) | Q(assigned_to=me) | Q(assignees=me)).distinct()
+            qs = qs.filter(
+                Q(employee=me) | Q(assigned_to=me) | Q(assignees=me)
+            ).distinct()
 
         by_status = {
             "pending": qs.filter(status="open").count(),
@@ -1432,25 +1897,44 @@ class EmployeeTicketReassignAPI(DebugForce200Mixin, APIView):
         if not obj:
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        new_employee_id = request.data.get("new_employee_id", request.data.get("assigned_to_id"))
+        new_employee_id = request.data.get(
+            "new_employee_id", request.data.get("assigned_to_id")
+        )
         reason = str(request.data.get("reason", "") or "").strip()
         if new_employee_id in (None, "", "null"):
-            return Response({"detail": "new_employee_id is required"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "new_employee_id is required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         try:
-            new_assignee = EmployeeProfile.objects.get(pk=int(str(new_employee_id).strip()))
+            new_assignee = EmployeeProfile.objects.get(
+                pk=int(str(new_employee_id).strip())
+            )
         except Exception:
-            return Response({"detail": "Employee not found"}, status=status.HTTP_404_NOT_FOUND)
+            return Response(
+                {"detail": "Employee not found"}, status=status.HTTP_404_NOT_FOUND
+            )
 
         if str(getattr(new_assignee, "status", "")).lower() != "active":
-            return Response({"detail": "Cannot reassign ticket to an inactive employee"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "Cannot reassign ticket to an inactive employee"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         with transaction.atomic():
             from_employee = obj.assigned_to
             obj.assigned_to = new_assignee
             obj.assigned_by = request.user
             obj.assigned_at = timezone.now()
-            obj.save(update_fields=["assigned_to", "assigned_by", "assigned_at", "updated_at"])
+            obj.save(
+                update_fields=[
+                    "assigned_to",
+                    "assigned_by",
+                    "assigned_at",
+                    "updated_at",
+                ]
+            )
             EmployeeTicketAssignmentHistory.objects.create(
                 ticket=obj,
                 from_employee=from_employee,
@@ -1459,15 +1943,22 @@ class EmployeeTicketReassignAPI(DebugForce200Mixin, APIView):
                 reason=reason,
             )
 
-        obj = EmployeeTicket.objects.select_related(
-            "employee",
-            "employee__user",
-            "created_by",
-            "assigned_to",
-            "assigned_to__user",
-            "assigned_by",
-        ).prefetch_related("attachments", "assignment_history").get(pk=obj.pk)
-        return Response(EmployeeTicketDetailSerializer(obj, context={"request": request}).data, status=status.HTTP_200_OK)
+        obj = (
+            EmployeeTicket.objects.select_related(
+                "employee",
+                "employee__user",
+                "created_by",
+                "assigned_to",
+                "assigned_to__user",
+                "assigned_by",
+            )
+            .prefetch_related("attachments", "assignment_history")
+            .get(pk=obj.pk)
+        )
+        return Response(
+            EmployeeTicketDetailSerializer(obj, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class EmployeeTicketBulkAssignAPI(DebugForce200Mixin, APIView):
@@ -1482,21 +1973,36 @@ class EmployeeTicketBulkAssignAPI(DebugForce200Mixin, APIView):
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
         ticket_ids = request.data.get("ticket_ids", [])
-        new_employee_id = request.data.get("new_employee_id", request.data.get("assigned_to_id"))
+        new_employee_id = request.data.get(
+            "new_employee_id", request.data.get("assigned_to_id")
+        )
         reason = str(request.data.get("reason", "") or "").strip()
 
         if not isinstance(ticket_ids, list) or not ticket_ids:
-            return Response({"detail": "ticket_ids must be a non-empty list"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "ticket_ids must be a non-empty list"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if new_employee_id in (None, "", "null"):
-            return Response({"detail": "new_employee_id is required"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "new_employee_id is required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         try:
-            new_assignee = EmployeeProfile.objects.get(pk=int(str(new_employee_id).strip()))
+            new_assignee = EmployeeProfile.objects.get(
+                pk=int(str(new_employee_id).strip())
+            )
         except Exception:
-            return Response({"detail": "Employee not found"}, status=status.HTTP_404_NOT_FOUND)
+            return Response(
+                {"detail": "Employee not found"}, status=status.HTTP_404_NOT_FOUND
+            )
 
         if str(getattr(new_assignee, "status", "")).lower() != "active":
-            return Response({"detail": "Cannot assign tickets to an inactive employee"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "Cannot assign tickets to an inactive employee"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         cleaned_ids = []
         for tid in ticket_ids:
@@ -1505,7 +2011,9 @@ class EmployeeTicketBulkAssignAPI(DebugForce200Mixin, APIView):
             except Exception:
                 continue
         if not cleaned_ids:
-            return Response({"detail": "No valid ticket ids"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "No valid ticket ids"}, status=status.HTTP_400_BAD_REQUEST
+            )
 
         updated = 0
         with transaction.atomic():
@@ -1517,7 +2025,14 @@ class EmployeeTicketBulkAssignAPI(DebugForce200Mixin, APIView):
                 t.assigned_to = new_assignee
                 t.assigned_by = request.user
                 t.assigned_at = timezone.now()
-                t.save(update_fields=["assigned_to", "assigned_by", "assigned_at", "updated_at"])
+                t.save(
+                    update_fields=[
+                        "assigned_to",
+                        "assigned_by",
+                        "assigned_at",
+                        "updated_at",
+                    ]
+                )
                 EmployeeTicketAssignmentHistory.objects.create(
                     ticket=t,
                     from_employee=from_employee,
@@ -1537,13 +2052,15 @@ class EmployeeTicketCommentsAPI(DebugForce200Mixin, APIView):
     parser_classes = [JSONParser, FormParser, MultiPartParser]
 
     def get_permissions(self):
-        if self.request.method == 'GET' and settings.DEBUG:
+        if self.request.method == "GET" and settings.DEBUG:
             return [AllowAny()]
         return [IsAuthenticated()]
 
     def _get_ticket(self, pk):
         try:
-            return EmployeeTicket.objects.select_related("employee", "assigned_to").get(pk=pk)
+            return EmployeeTicket.objects.select_related("employee", "assigned_to").get(
+                pk=pk
+            )
         except EmployeeTicket.DoesNotExist:
             return None
 
@@ -1552,12 +2069,32 @@ class EmployeeTicketCommentsAPI(DebugForce200Mixin, APIView):
         if not ticket:
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
         if not getattr(request.user, "is_authenticated", False) and settings.DEBUG:
-            qs = EmployeeTicketComment.objects.filter(ticket=ticket).select_related("author", "author_employee", "author_employee__user").prefetch_related("attachments").order_by("created_at")
-            return Response(EmployeeTicketCommentSerializer(qs, many=True, context={"request": request}).data, status=status.HTTP_200_OK)
+            qs = (
+                EmployeeTicketComment.objects.filter(ticket=ticket)
+                .select_related("author", "author_employee", "author_employee__user")
+                .prefetch_related("attachments")
+                .order_by("created_at")
+            )
+            return Response(
+                EmployeeTicketCommentSerializer(
+                    qs, many=True, context={"request": request}
+                ).data,
+                status=status.HTTP_200_OK,
+            )
         if not _can_access_ticket(request.user, ticket):
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
-        qs = EmployeeTicketComment.objects.filter(ticket=ticket).select_related("author", "author_employee", "author_employee__user").prefetch_related("attachments").order_by("created_at")
-        return Response(EmployeeTicketCommentSerializer(qs, many=True, context={"request": request}).data, status=status.HTTP_200_OK)
+        qs = (
+            EmployeeTicketComment.objects.filter(ticket=ticket)
+            .select_related("author", "author_employee", "author_employee__user")
+            .prefetch_related("attachments")
+            .order_by("created_at")
+        )
+        return Response(
+            EmployeeTicketCommentSerializer(
+                qs, many=True, context={"request": request}
+            ).data,
+            status=status.HTTP_200_OK,
+        )
 
     def post(self, request, pk):
         ticket = self._get_ticket(pk)
@@ -1575,7 +2112,14 @@ class EmployeeTicketCommentsAPI(DebugForce200Mixin, APIView):
             text = ""
 
         files = []
-        for key in ["files", "attachments", "file", "attachment", "files[]", "attachments[]"]:
+        for key in [
+            "files",
+            "attachments",
+            "file",
+            "attachment",
+            "files[]",
+            "attachments[]",
+        ]:
             if key in request.FILES:
                 files.extend(request.FILES.getlist(key))
         if not files and request.FILES:
@@ -1583,12 +2127,18 @@ class EmployeeTicketCommentsAPI(DebugForce200Mixin, APIView):
                 files.extend(request.FILES.getlist(key))
 
         if not text.strip() and not files:
-            return Response({"detail": "text is required"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "text is required"}, status=status.HTTP_400_BAD_REQUEST
+            )
 
         comment = EmployeeTicketComment.objects.create(
             ticket=ticket,
             author=request.user,
-            author_employee=getattr(request.user, "employee_profile", None) if getattr(request.user, "is_authenticated", False) else None,
+            author_employee=(
+                getattr(request.user, "employee_profile", None)
+                if getattr(request.user, "is_authenticated", False)
+                else None
+            ),
             text=text.strip() if isinstance(text, str) else "",
         )
 
@@ -1600,7 +2150,10 @@ class EmployeeTicketCommentsAPI(DebugForce200Mixin, APIView):
                 file_name=getattr(uploaded_file, "name", "") or "upload",
             )
 
-        return Response(EmployeeTicketCommentSerializer(comment, context={"request": request}).data, status=status.HTTP_201_CREATED)
+        return Response(
+            EmployeeTicketCommentSerializer(comment, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class EmployeeTicketCommentsFlatAPI(DebugForce200Mixin, APIView):
@@ -1610,7 +2163,7 @@ class EmployeeTicketCommentsFlatAPI(DebugForce200Mixin, APIView):
     parser_classes = [JSONParser, FormParser, MultiPartParser]
 
     def get_permissions(self):
-        if self.request.method == 'GET' and settings.DEBUG:
+        if self.request.method == "GET" and settings.DEBUG:
             return [AllowAny()]
         return [IsAuthenticated()]
 
@@ -1619,24 +2172,50 @@ class EmployeeTicketCommentsFlatAPI(DebugForce200Mixin, APIView):
         if ticket_param in (None, "", "null", "undefined"):
             return Response([], status=status.HTTP_200_OK)
         try:
-            ticket = EmployeeTicket.objects.select_related("employee", "assigned_to").get(pk=int(str(ticket_param).strip()))
+            ticket = EmployeeTicket.objects.select_related(
+                "employee", "assigned_to"
+            ).get(pk=int(str(ticket_param).strip()))
         except Exception:
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
 
         if not getattr(request.user, "is_authenticated", False) and settings.DEBUG:
-            qs = EmployeeTicketComment.objects.filter(ticket=ticket).select_related("author", "author_employee", "author_employee__user").prefetch_related("attachments").order_by("created_at")
-            return Response(EmployeeTicketCommentSerializer(qs, many=True, context={"request": request}).data, status=status.HTTP_200_OK)
+            qs = (
+                EmployeeTicketComment.objects.filter(ticket=ticket)
+                .select_related("author", "author_employee", "author_employee__user")
+                .prefetch_related("attachments")
+                .order_by("created_at")
+            )
+            return Response(
+                EmployeeTicketCommentSerializer(
+                    qs, many=True, context={"request": request}
+                ).data,
+                status=status.HTTP_200_OK,
+            )
         if not _can_access_ticket(request.user, ticket):
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
-        qs = EmployeeTicketComment.objects.filter(ticket=ticket).select_related("author", "author_employee", "author_employee__user").prefetch_related("attachments").order_by("created_at")
-        return Response(EmployeeTicketCommentSerializer(qs, many=True, context={"request": request}).data, status=status.HTTP_200_OK)
+        qs = (
+            EmployeeTicketComment.objects.filter(ticket=ticket)
+            .select_related("author", "author_employee", "author_employee__user")
+            .prefetch_related("attachments")
+            .order_by("created_at")
+        )
+        return Response(
+            EmployeeTicketCommentSerializer(
+                qs, many=True, context={"request": request}
+            ).data,
+            status=status.HTTP_200_OK,
+        )
 
     def post(self, request):
         ticket_value = request.data.get("ticket")
         if ticket_value in (None, "", "null", "undefined"):
-            return Response({"detail": "ticket is required"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "ticket is required"}, status=status.HTTP_400_BAD_REQUEST
+            )
         try:
-            ticket = EmployeeTicket.objects.select_related("employee", "assigned_to").get(pk=int(str(ticket_value).strip()))
+            ticket = EmployeeTicket.objects.select_related(
+                "employee", "assigned_to"
+            ).get(pk=int(str(ticket_value).strip()))
         except Exception:
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
 
@@ -1652,7 +2231,14 @@ class EmployeeTicketCommentsFlatAPI(DebugForce200Mixin, APIView):
             text = ""
 
         files = []
-        for key in ["files", "attachments", "file", "attachment", "files[]", "attachments[]"]:
+        for key in [
+            "files",
+            "attachments",
+            "file",
+            "attachment",
+            "files[]",
+            "attachments[]",
+        ]:
             if key in request.FILES:
                 files.extend(request.FILES.getlist(key))
         if not files and request.FILES:
@@ -1660,12 +2246,18 @@ class EmployeeTicketCommentsFlatAPI(DebugForce200Mixin, APIView):
                 files.extend(request.FILES.getlist(key))
 
         if not text.strip() and not files:
-            return Response({"detail": "text is required"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "text is required"}, status=status.HTTP_400_BAD_REQUEST
+            )
 
         comment = EmployeeTicketComment.objects.create(
             ticket=ticket,
             author=request.user,
-            author_employee=getattr(request.user, "employee_profile", None) if getattr(request.user, "is_authenticated", False) else None,
+            author_employee=(
+                getattr(request.user, "employee_profile", None)
+                if getattr(request.user, "is_authenticated", False)
+                else None
+            ),
             text=text.strip() if isinstance(text, str) else "",
         )
 
@@ -1677,7 +2269,10 @@ class EmployeeTicketCommentsFlatAPI(DebugForce200Mixin, APIView):
                 file_name=getattr(uploaded_file, "name", "") or "upload",
             )
 
-        return Response(EmployeeTicketCommentSerializer(comment, context={"request": request}).data, status=status.HTTP_201_CREATED)
+        return Response(
+            EmployeeTicketCommentSerializer(comment, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class EmployeeTicketCommentDetailAPI(DebugForce200Mixin, APIView):
@@ -1724,16 +2319,15 @@ class EmployeeTicketCommentDetailAPI(DebugForce200Mixin, APIView):
 
         if not _can_modify_ticket_comment(request.user, comment):
             return Response(
-                {"detail": "You can only edit your own comments on tickets assigned to you."},
+                {
+                    "detail": "You can only edit your own comments on tickets assigned to you."
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
         text_value = request.data.get(
             "text",
-            request.data.get(
-                "comment",
-                request.data.get("message")
-            ),
+            request.data.get("comment", request.data.get("message")),
         )
 
         if text_value is None:
@@ -1754,10 +2348,7 @@ class EmployeeTicketCommentDetailAPI(DebugForce200Mixin, APIView):
         comment.save(update_fields=["text"])
 
         return Response(
-            EmployeeTicketCommentSerializer(
-                comment,
-                context={"request": request}
-            ).data,
+            EmployeeTicketCommentSerializer(comment, context={"request": request}).data,
             status=status.HTTP_200_OK,
         )
 
@@ -1772,21 +2363,21 @@ class EmployeeTicketCommentDetailAPI(DebugForce200Mixin, APIView):
 
         if not _can_modify_ticket_comment(request.user, comment):
             return Response(
-                {"detail": "You can only delete your own comments on tickets assigned to you."},
+                {
+                    "detail": "You can only delete your own comments on tickets assigned to you."
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
         comment.delete()
 
-        return Response(
-            status=status.HTTP_204_NO_CONTENT
-        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class EmployeeMeJWTAuthentication(QuietJWTAuthentication):
     def authenticate_header(self, request):
-        if request.query_params.get('client') == 'diracpulse':
-            return 'Bearer'
+        if request.query_params.get("client") == "diracpulse":
+            return "Bearer"
         return super().authenticate_header(request)
 
 
@@ -1796,25 +2387,36 @@ class EmployeeMeAPI(DebugForce200Mixin, APIView):
     renderer_classes = [JSONRenderer, BrowsableAPIRenderer]
 
     def finalize_response(self, request, response, *args, **kwargs):
-        self.disable_force_200 = request.query_params.get('client') == 'diracpulse'
+        self.disable_force_200 = request.query_params.get("client") == "diracpulse"
         return super().finalize_response(request, response, *args, **kwargs)
 
     def get(self, request):
         if not getattr(request.user, "is_authenticated", False):
-            return Response({"detail": "Authentication credentials were not provided."}, status=status.HTTP_200_OK)
-        if hasattr(request.user, "employee_profile"):
             return Response(
-                EmployeeProfileSerializer(request.user.employee_profile, context={"request": request}).data,
+                {"detail": "Authentication credentials were not provided."},
                 status=status.HTTP_200_OK,
             )
-        project = Project.objects.filter(project_manager=request.user).order_by("-updated_at").first()
+        if hasattr(request.user, "employee_profile"):
+            return Response(
+                EmployeeProfileSerializer(
+                    request.user.employee_profile, context={"request": request}
+                ).data,
+                status=status.HTTP_200_OK,
+            )
+        project = (
+            Project.objects.filter(project_manager=request.user)
+            .order_by("-updated_at")
+            .first()
+        )
         return Response(
             {
                 "user_email": getattr(request.user, "email", None),
                 "user_name": f"{getattr(request.user, 'firstname', '')} {getattr(request.user, 'lastname', '')}".strip()
                 or getattr(request.user, "username", None),
                 "private_project": getattr(project, "id", None) if project else None,
-                "private_project_title": getattr(project, "title", None) if project else None,
+                "private_project_title": (
+                    getattr(project, "title", None) if project else None
+                ),
             },
             status=status.HTTP_200_OK,
         )
@@ -1825,9 +2427,9 @@ class EmployeeRevokeMobileSessionsAPI(APIView):
 
     def post(self, request, pk):
         if not _is_admin(request.user):
-            return Response({'detail': 'Forbidden'}, status=403)
+            return Response({"detail": "Forbidden"}, status=403)
         if not EmployeeProfile.objects.filter(pk=pk).exists():
-            return Response({'detail': 'Not found'}, status=404)
+            return Response({"detail": "Not found"}, status=404)
         revoke_employee_sessions(pk)
         return Response(status=204)
 
@@ -1846,7 +2448,9 @@ class EmployeeSetPasswordAPI(DebugForce200Mixin, APIView):
 
         password = request.data.get("password")
         if not isinstance(password, str) or not password:
-            return Response({"detail": "password is required"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "password is required"}, status=status.HTTP_400_BAD_REQUEST
+            )
 
         employee.user.set_password(password)
         employee.user.save()
@@ -1856,7 +2460,7 @@ class EmployeeSetPasswordAPI(DebugForce200Mixin, APIView):
 class LeaveBalanceAPI(DebugForce200Mixin, APIView):
     permission_classes = [IsAuthenticated]
 
-    MONTHLY_LEAVE_TOTAL = 24
+    ANNUAL_LEAVE_TOTAL = 16
 
     def get(self, request):
         employee_param = request.query_params.get("employee")
@@ -1864,48 +2468,88 @@ class LeaveBalanceAPI(DebugForce200Mixin, APIView):
         if _is_admin(request.user):
             employee = _resolve_employee(employee_param) if employee_param else None
             if not employee:
-                return Response({"detail": "employee is required"}, status=status.HTTP_400_BAD_REQUEST)
+                return Response(
+                    {"detail": "employee is required"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         else:
             if not hasattr(request.user, "employee_profile"):
-                return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+                return Response(
+                    {"detail": "Forbidden"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             employee = request.user.employee_profile
 
         today = date.today()
-        month_start = today.replace(day=1)
-        if today.month == 12:
-            next_month_start = date(today.year + 1, 1, 1)
-        else:
-            next_month_start = date(today.year, today.month + 1, 1)
-        month_end = next_month_start - timedelta(days=1)
+        requested_year = request.query_params.get("year")
+
+        try:
+            selected_year = int(requested_year) if requested_year else today.year
+
+            if selected_year < 2000 or selected_year > 2100:
+                raise ValueError
+
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "Invalid calendar year."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        year_start = date(selected_year, 1, 1)
+        year_end = date(selected_year, 12, 31)
 
         approved = LeaveRequest.objects.filter(
             employee=employee,
             status="approved",
-            end_date__gte=month_start,
-            start_date__lte=month_end,
+            end_date__gte=year_start,
+            start_date__lte=year_end,
         )
 
-        used_days = 0
-        for lr in approved:
-            start = max(lr.start_date, month_start)
-            end = min(lr.end_date, month_end)
-            delta = (end - start).days + 1
-            if delta > 0:
-                used_days += delta
+        used_days = Decimal("0")
+        unpaid_used_days = Decimal("0")
 
-        total = self.MONTHLY_LEAVE_TOTAL
-        remaining = max(total - used_days, 0)
+        for lr in approved:
+            allocation = LeaveYearAllocation.objects.filter(
+                leave_request=lr,
+                year=selected_year,
+            ).first()
+            if allocation:
+                used_days += allocation.paid_days
+                unpaid_used_days += allocation.unpaid_days
+
+            else:
+                # Support older approved requests without yearly allocations.
+                start = max(lr.start_date, year_start)
+                end = min(lr.end_date, year_end)
+
+                delta = (end - start).days + 1
+
+                if delta <= 0:
+                    continue
+
+                if delta == 1 and lr.session in ["first_half", "second_half"]:
+                    total_days = Decimal("0.5")
+                else:
+                    total_days = Decimal(str(delta))
+
+                if lr.leave_type == "unpaid":
+                    unpaid_used_days += total_days
+                else:
+                    used_days += total_days
+
+        total = Decimal(str(self.ANNUAL_LEAVE_TOTAL))
+        remaining = max(total - used_days, Decimal("0"))
 
         return Response(
             {
                 "employee": employee.id,
-                "year": today.year,
-                "month": today.month,
-                "period_start": month_start,
-                "period_end": month_end,
+                "year": selected_year,
+                "period_start": year_start,
+                "period_end": year_end,
                 "total": total,
                 "used": used_days,
                 "remaining": remaining,
+                "unpaid_used": unpaid_used_days,
             },
             status=status.HTTP_200_OK,
         )
@@ -1926,18 +2570,20 @@ def _parse_and_validate_tickets(raw_tickets):
 
     tokens = []
     if isinstance(raw_tickets, str):
-        parts = re.split(r'[,;\s]+', raw_tickets.strip())
+        parts = re.split(r"[,;\s]+", raw_tickets.strip())
         tokens = [p.strip() for p in parts if p.strip()]
     elif isinstance(raw_tickets, (list, tuple, set)):
         for item in raw_tickets:
             if isinstance(item, dict):
-                val = item.get("id") or item.get("ticket_number") or item.get("ticket_id")
+                val = (
+                    item.get("id") or item.get("ticket_number") or item.get("ticket_id")
+                )
                 if val:
                     tokens.append(str(val).strip())
             elif item is not None:
                 val = str(item).strip()
                 if val:
-                    for sub in re.split(r'[,;\s]+', val):
+                    for sub in re.split(r"[,;\s]+", val):
                         if sub.strip():
                             tokens.append(sub.strip())
     else:
@@ -1954,7 +2600,7 @@ def _parse_and_validate_tickets(raw_tickets):
     invalid_tokens = []
 
     for token in deduped_tokens:
-        clean_token = token.lstrip('#').strip()
+        clean_token = token.lstrip("#").strip()
         ticket = EmployeeTicket.objects.filter(
             Q(ticket_number__iexact=token) | Q(ticket_number__iexact=clean_token)
         ).first()
@@ -1982,42 +2628,65 @@ class DailyReportsAPI(APIView):
             if employee_param:
                 employee = _resolve_employee(employee_param)
                 if not employee:
-                    return Response({"detail": "Employee not found"}, status=status.HTTP_404_NOT_FOUND)
+                    return Response(
+                        {"detail": "Employee not found"},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
                 qs = DailyReport.objects.filter(employee=employee)
             else:
                 qs = DailyReport.objects.all()
         else:
             if not hasattr(request.user, "employee_profile"):
-                return Response({"detail": "Employee profile required"}, status=status.HTTP_403_FORBIDDEN)
+                return Response(
+                    {"detail": "Employee profile required"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             qs = DailyReport.objects.filter(employee=request.user.employee_profile)
 
         if month_param:
             qs = qs.filter(date__startswith=month_param.strip())
 
-        qs = qs.select_related("employee", "employee__user").prefetch_related("tickets").order_by("-date", "-created_at")
+        qs = (
+            qs.select_related("employee", "employee__user")
+            .prefetch_related("tickets")
+            .order_by("-date", "-created_at")
+        )
 
         serializer = DailyReportSerializer(qs, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     def post(self, request):
         if _is_admin(request.user):
-            employee_param = request.data.get("employee") or request.query_params.get("employee")
+            employee_param = request.data.get("employee") or request.query_params.get(
+                "employee"
+            )
             if employee_param:
                 employee = _resolve_employee(employee_param)
                 if not employee:
-                    return Response({"detail": "Employee not found"}, status=status.HTTP_404_NOT_FOUND)
+                    return Response(
+                        {"detail": "Employee not found"},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
             elif hasattr(request.user, "employee_profile"):
                 employee = request.user.employee_profile
             else:
-                return Response({"detail": "employee is required for admin submission"}, status=status.HTTP_400_BAD_REQUEST)
+                return Response(
+                    {"detail": "employee is required for admin submission"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         else:
             if not hasattr(request.user, "employee_profile"):
-                return Response({"detail": "Employee profile required"}, status=status.HTTP_403_FORBIDDEN)
+                return Response(
+                    {"detail": "Employee profile required"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             employee = request.user.employee_profile
 
         date_val = request.data.get("date")
         if not date_val:
-            return Response({"detail": "date is required"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "date is required"}, status=status.HTTP_400_BAD_REQUEST
+            )
 
         work_completed = (request.data.get("work_completed") or "").strip()
         work_in_progress = (request.data.get("work_in_progress") or "").strip()
@@ -2025,11 +2694,17 @@ class DailyReportsAPI(APIView):
 
         if not work_completed and not work_in_progress and not pending_work:
             return Response(
-                {"detail": "At least one work update field (work_completed, work_in_progress, or pending_work) is required"},
-                status=status.HTTP_400_BAD_REQUEST
+                {
+                    "detail": "At least one work update field (work_completed, work_in_progress, or pending_work) is required"
+                },
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        raw_tickets = request.data.get("ticket_ids") or request.data.get("tickets") or request.data.get("ticket_numbers")
+        raw_tickets = (
+            request.data.get("ticket_ids")
+            or request.data.get("tickets")
+            or request.data.get("ticket_numbers")
+        )
         valid_tickets, invalid_tokens = _parse_and_validate_tickets(raw_tickets)
 
         if invalid_tokens:
@@ -2062,7 +2737,11 @@ class DailyReportDetailAPI(APIView):
 
     def get_object(self, pk):
         try:
-            return DailyReport.objects.select_related("employee", "employee__user").prefetch_related("tickets").get(pk=pk)
+            return (
+                DailyReport.objects.select_related("employee", "employee__user")
+                .prefetch_related("tickets")
+                .get(pk=pk)
+            )
         except DailyReport.DoesNotExist:
             return None
 
@@ -2072,8 +2751,13 @@ class DailyReportDetailAPI(APIView):
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
 
         if not _is_admin(request.user):
-            if not hasattr(request.user, "employee_profile") or report.employee_id != request.user.employee_profile.id:
-                return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+            if (
+                not hasattr(request.user, "employee_profile")
+                or report.employee_id != request.user.employee_profile.id
+            ):
+                return Response(
+                    {"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN
+                )
 
         serializer = DailyReportSerializer(report)
         return Response(serializer.data, status=status.HTTP_200_OK)
@@ -2084,8 +2768,13 @@ class DailyReportDetailAPI(APIView):
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
 
         if not _is_admin(request.user):
-            if not hasattr(request.user, "employee_profile") or report.employee_id != request.user.employee_profile.id:
-                return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+            if (
+                not hasattr(request.user, "employee_profile")
+                or report.employee_id != request.user.employee_profile.id
+            ):
+                return Response(
+                    {"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN
+                )
 
         if "date" in request.data:
             report.date = request.data["date"]
@@ -2096,8 +2785,16 @@ class DailyReportDetailAPI(APIView):
         if "pending_work" in request.data:
             report.pending_work = (request.data["pending_work"] or "").strip()
 
-        if "ticket_ids" in request.data or "tickets" in request.data or "ticket_numbers" in request.data:
-            raw_tickets = request.data.get("ticket_ids") or request.data.get("tickets") or request.data.get("ticket_numbers")
+        if (
+            "ticket_ids" in request.data
+            or "tickets" in request.data
+            or "ticket_numbers" in request.data
+        ):
+            raw_tickets = (
+                request.data.get("ticket_ids")
+                or request.data.get("tickets")
+                or request.data.get("ticket_numbers")
+            )
             valid_tickets, invalid_tokens = _parse_and_validate_tickets(raw_tickets)
             if invalid_tokens:
                 return Response(
@@ -2119,11 +2816,13 @@ class DailyReportDetailAPI(APIView):
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
 
         if not _is_admin(request.user):
-            if not hasattr(request.user, "employee_profile") or report.employee_id != request.user.employee_profile.id:
-                return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+            if (
+                not hasattr(request.user, "employee_profile")
+                or report.employee_id != request.user.employee_profile.id
+            ):
+                return Response(
+                    {"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN
+                )
 
         report.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-
